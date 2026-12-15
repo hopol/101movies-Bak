@@ -1,0 +1,73 @@
+name: Android TV Release
+
+on:
+  push:
+    tags:
+      - "tv-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK 35 components
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ] && [ -x "$ANDROID_HOME/tools/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"
+          fi
+          yes | "$SDKMANAGER" "build-tools;35.0.1" "platforms;android-35" >/dev/null || true
+
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build & sign Android TV APK
+        env:
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          chmod +x android-tv/build.sh
+          bash android-tv/build.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 101movies-tv-apk
+          path: android-tv/build/101movies-tv.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/tv-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "101Movies Android TV ${{ github.ref_name }}"
+          files: android-tv/build/101movies-tv.apk
+          body: |
+            Lightweight Android TV WebView wrapper for [101movies.cc](https://101movies.cc) (~34 KB, zero Google Play Services).
+
+            ### Highlights
+            - Pure OLED `#000000` UI, big-screen TV layout scaling, TV launcher banner (`320×180`)
+            - Remote D-pad navigation, Back button handling, media playback keys, Channel Up/Down page flipping
+            - Fullscreen HTML5 playback, auto-next support, persistent local history & saved list
+
+            ### Install
+            Download `101movies-tv.apk` below (or via [101movies.cc](https://101movies.cc/downloads/101movies-tv.apk)) and sideload onto Android TV / Google TV / Android TV boxes.

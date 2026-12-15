@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="270" viewBox="0 0 840 270" fill="none">
+  <defs>
+    <clipPath id="playerFrameClip">
+      <rect x="1" y="1" width="838" height="268" rx="17"/>
+    </clipPath>
+    <clipPath id="previewCardClip">
+      <rect x="174" y="24" width="224" height="158" rx="16"/>
+    </clipPath>
+    <linearGradient id="stageBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b0c10"/>
+      <stop offset="55%" stop-color="#060608"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </linearGradient>
+    <radialGradient id="stageGlow" cx="34%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#222a3a" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bottomScrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#000000" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="thumbSky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172033"/>
+      <stop offset="55%" stop-color="#0f1522"/>
+      <stop offset="100%" stop-color="#080a0f"/>
+    </linearGradient>
+    <radialGradient id="thumbHorizon" cx="58%" cy="62%" r="55%">
+      <stop offset="0%" stop-color="#7c93c3" stop-opacity="0.42"/>
+      <stop offset="60%" stop-color="#2c3a59" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#080a0f" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="145%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.7"/>
+    </filter>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="839" height="269" rx="18" fill="#0a0a0c" stroke="#26262a" stroke-width="1"/>
+
+  <g clip-path="url(#playerFrameClip)">
+    <rect x="1" y="1" width="838" height="268" fill="url(#stageBg)"/>
+    <rect x="1" y="1" width="838" height="268" fill="url(#stageGlow)"/>
+    <rect x="1" y="158" width="838" height="111" fill="url(#bottomScrim)"/>
+
+    <!-- Callout 1: Seek Preview -->
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+      <text x="24" y="78" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">Seek Preview</text>
+      <text x="24" y="95" fill="#9a9aa2" font-size="11">Desktop hover &amp; scrub</text>
+      <line x1="116" y1="74" x2="165" y2="74" stroke="rgba(255,255,255,0.34)" stroke-width="1" stroke-dasharray="2.5 2.5"/>
+      <circle cx="165" cy="74" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Floating Seek Preview Card (224x126 frame + white timestamp strip + caret) -->
+    <g filter="url(#cardShadow)">
+      <g clip-path="url(#previewCardClip)">
+        <rect x="174" y="24" width="224" height="126" fill="url(#thumbSky)"/>
+        <rect x="174" y="24" width="224" height="126" fill="url(#thumbHorizon)"/>
+        <!-- Subtle minimalist cinema scene inside preview thumbnail -->
+        <path d="M174 114 L214 96 L246 106 L290 84 L334 102 L368 90 L398 104 L398 150 L174 150 Z" fill="#0b0e16" opacity="0.92"/>
+        <path d="M174 128 L236 112 L286 122 L344 108 L398 120 L398 150 L174 150 Z" fill="#050609"/>
+        <ellipse cx="304" cy="74" rx="28" ry="6" fill="#d8e4ff" opacity="0.16"/>
+        <line x1="258" y1="74" x2="350" y2="74" stroke="#e4ecff" stroke-opacity="0.28" stroke-width="1"/>
+        <!-- Letterbox cinema bars inside preview -->
+        <rect x="174" y="24" width="224" height="10" fill="#000000" opacity="0.55"/>
+        <rect x="174" y="140" width="224" height="10" fill="#000000" opacity="0.55"/>
+        <!-- Solid white bottom timestamp strip -->
+        <rect x="174" y="150" width="224" height="32" fill="#ffffff"/>
+        <text x="286" y="171" text-anchor="middle" fill="#000000" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="700">14:44</text>
+      </g>
+      <rect x="174.5" y="24.5" width="223" height="157" rx="15.5" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+      <polygon points="279,182 293,182 286,189" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 2: Danmaku -->
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+      <text x="434" y="136" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">Danmaku</text>
+      <text x="434" y="153" fill="#9a9aa2" font-size="11">Desktop · 中文 UI</text>
+      <path d="M504 132 H564 V209" stroke="rgba(255,255,255,0.34)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="564" cy="209" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 3: AI 2x Upscale -->
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+      <text x="468" y="80" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">AI 2× Upscale</text>
+      <text x="468" y="97" fill="#9a9aa2" font-size="11">WebGPU / WebGL2</text>
+      <path d="M568 76 H656 V209" stroke="rgba(255,255,255,0.34)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="656" cy="209" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 4: 5.1 / 7.1 Surround -->
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+      <text x="612" y="32" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">5.1 / 7.1 Surround</text>
+      <text x="612" y="49" fill="#9a9aa2" font-size="11">Native Web Audio · Fullscreen</text>
+      <path d="M702 57 V209" stroke="rgba(255,255,255,0.34)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="702" cy="209" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Seek Progress Bar -->
+    <rect x="24" y="198" width="792" height="4" rx="2" fill="rgba(255,255,255,0.22)"/>
+    <rect x="24" y="198" width="460" height="4" rx="2" fill="rgba(255,255,255,0.38)"/>
+    <rect x="24" y="198" width="262" height="4" rx="2" fill="#ffffff"/>
+    <circle cx="286" cy="200" r="6" fill="#ffffff"/>
+
+    <!-- Bottom Control Row: Left Side -->
+    <!-- Play button -->
+    <g transform="translate(30 222) scale(0.833333)" fill="#ffffff" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="6 3 20 12 6 21 6 3"/>
+    </g>
+
+    <!-- Next Episode button (icons.skipForward) -->
+    <g transform="translate(66 222) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="5 4 15 12 5 20 5 4"/>
+      <line x1="19" x2="19" y1="5" y2="19"/>
+    </g>
+
+    <!-- Volume button (icons.volume2) -->
+    <g transform="translate(104 222) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+    </g>
+
+    <!-- Volume slider -->
+    <rect x="134" y="230" width="60" height="4" rx="2" fill="rgba(255,255,255,0.25)"/>
+    <rect x="134" y="230" width="44" height="4" rx="2" fill="#ffffff"/>
+    <circle cx="178" cy="232" r="5" fill="#ffffff"/>
+
+    <!-- Time readout -->
+    <text x="208" y="236" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="500">
+      <tspan fill="#ffffff">14:44</tspan>
+      <tspan fill="rgba(255,255,255,0.45)"> / 48:20</tspan>
+    </text>
+
+    <!-- Bottom Control Row: Right Side -->
+    <!-- Danmaku button -->
+    <circle cx="564" cy="232" r="17" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+    <g transform="translate(554 222) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="20" height="15" x="2" y="4.5" rx="2.5"/>
+      <path d="M6 9h5"/>
+      <path d="M14 9h4"/>
+      <path d="M8 12.5h6"/>
+    </g>
+
+    <!-- 1x Speed button -->
+    <circle cx="610" cy="232" r="17" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    <text x="610" y="236.5" text-anchor="middle" fill="#e5e5e7" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600">1x</text>
+
+    <!-- AI Upscale button (solid white active) -->
+    <circle cx="656" cy="232" r="17" fill="#ffffff"/>
+    <g transform="translate(646 222) scale(0.833333)" fill="none" stroke="#000000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="20" height="15" x="2" y="4.5" rx="3"/>
+      <path d="M7.2 15.5 9.7 8.5l2.5 7"/>
+      <path d="M8.1 13.4h3.2"/>
+      <path d="M15.8 8.5v7"/>
+    </g>
+
+    <!-- 5.1 Surround button (solid white active) -->
+    <circle cx="702" cy="232" r="17" fill="#ffffff"/>
+    <g transform="translate(692 222) scale(0.833333)" fill="none" stroke="#000000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="20" height="15" x="2" y="4.5" rx="3"/>
+      <path d="M10.4 8.5H7.2v3.1h1.7a1.75 1.95 0 0 1 0 3.9H7"/>
+      <path d="M12.8 15.2v.05"/>
+      <path d="M15.1 9.8 16.7 8.5v7"/>
+    </g>
+
+    <!-- PiP button (icons.pip) -->
+    <circle cx="748" cy="232" r="17" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    <g transform="translate(738 222) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/>
+      <rect width="10" height="7" x="12" y="13" rx="2"/>
+    </g>
+
+    <!-- Fullscreen button (icons.maximize) -->
+    <circle cx="794" cy="232" r="17" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    <g transform="translate(785 223) scale(0.75)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+      <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+      <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+    </g>
+  </g>
+</svg>

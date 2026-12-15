@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Exact 1M monogram scaled inside the 108dp adaptive safe zone -->
+    <group
+        android:translateX="115.6"
+        android:translateY="176"
+        android:scaleX="1.0"
+        android:scaleY="1.0">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M44,0 L94,0 L94,160 L44,160 L44,52 L2,52 L2,20 C22,17 35,10 44,0 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M112,0 L166,0 L194,88 L222,0 L276,0 L276,160 L232,160 L232,66 L206,160 L182,160 L156,66 L156,160 L112,160 Z" />
+    </group>
+</vector>

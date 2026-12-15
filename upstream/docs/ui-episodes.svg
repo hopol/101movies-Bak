@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="404" viewBox="0 0 440 404" fill="none">
+  <!-- Episodes Popover Card -->
+  <rect x="2" y="2" width="436" height="328" rx="24" fill="#121212" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="20" y="41" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14.5" font-weight="700">
+    <tspan fill="#ffffff">Season &amp; Episode</tspan>
+    <tspan fill="rgba(255,255,255,0.5)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="500"> · 12 eps</tspan>
+  </text>
+
+  <!-- Header Action Buttons: Auto Next (active), Switch Match, Close -->
+  <circle cx="317" cy="36" r="17" fill="#ffffff"/>
+  <g transform="translate(309.5 28.5) scale(0.625)" fill="none" stroke="#000000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="5 4 15 12 5 20 5 4"/>
+    <line x1="19" x2="19" y1="5" y2="19"/>
+  </g>
+
+  <circle cx="359" cy="36" r="17" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  <g transform="translate(352 29) scale(0.583333)" fill="none" stroke="#d4d4d8" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"/>
+    <path d="m21 21-4.3-4.3"/>
+  </g>
+
+  <circle cx="401" cy="36" r="17" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  <g transform="translate(393 28) scale(0.666667)" fill="none" stroke="#d4d4d8" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 6 6 18"/>
+    <path d="m6 6 12 12"/>
+  </g>
+
+  <line x1="20" y1="68" x2="420" y2="68" stroke="rgba(255,255,255,0.1)" stroke-width="1"/>
+
+  <!-- Season Bar -->
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" text-anchor="middle">
+    <rect x="20" y="84" width="92.5" height="36" rx="18" fill="#ffffff"/>
+    <text x="66.25" y="106.5" fill="#000000" font-weight="700">Season 1</text>
+
+    <rect x="122.5" y="84" width="92.5" height="36" rx="18" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+    <text x="168.75" y="106.5" fill="rgba(255,255,255,0.8)" font-weight="500">Season 2</text>
+
+    <rect x="225" y="84" width="92.5" height="36" rx="18" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+    <text x="271.25" y="106.5" fill="rgba(255,255,255,0.8)" font-weight="500">Season 3</text>
+
+    <rect x="327.5" y="84" width="92.5" height="36" rx="18" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+    <text x="373.75" y="106.5" fill="rgba(255,255,255,0.8)" font-weight="500">Season 4</text>
+  </g>
+
+  <line x1="20" y1="136" x2="420" y2="136" stroke="rgba(255,255,255,0.1)" stroke-width="1"/>
+
+  <!-- 4-Column Episodes Grid (Ep 1..Ep 12, Ep 3 Active) -->
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="500" text-anchor="middle">
+    <!-- Row 1 -->
+    <rect x="20" y="152" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="66.25" y="178.5" fill="rgba(255,255,255,0.8)">Ep 1</text>
+
+    <rect x="122.5" y="152" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="168.75" y="178.5" fill="rgba(255,255,255,0.8)">Ep 2</text>
+
+    <rect x="225" y="152" width="92.5" height="44" rx="14" fill="#ffffff"/>
+    <text x="271.25" y="178.5" fill="#000000" font-weight="700">Ep 3</text>
+
+    <rect x="327.5" y="152" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="373.75" y="178.5" fill="rgba(255,255,255,0.8)">Ep 4</text>
+
+    <!-- Row 2 -->
+    <rect x="20" y="208" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="66.25" y="234.5" fill="rgba(255,255,255,0.8)">Ep 5</text>
+
+    <rect x="122.5" y="208" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="168.75" y="234.5" fill="rgba(255,255,255,0.8)">Ep 6</text>
+
+    <rect x="225" y="208" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="271.25" y="234.5" fill="rgba(255,255,255,0.8)">Ep 7</text>
+
+    <rect x="327.5" y="208" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="373.75" y="234.5" fill="rgba(255,255,255,0.8)">Ep 8</text>
+
+    <!-- Row 3 -->
+    <rect x="20" y="264" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="66.25" y="290.5" fill="rgba(255,255,255,0.8)">Ep 9</text>
+
+    <rect x="122.5" y="264" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="168.75" y="290.5" fill="rgba(255,255,255,0.8)">Ep 10</text>
+
+    <rect x="225" y="264" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="271.25" y="290.5" fill="rgba(255,255,255,0.8)">Ep 11</text>
+
+    <rect x="327.5" y="264" width="92.5" height="44" rx="14" fill="rgba(23,23,23,0.7)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+    <text x="373.75" y="290.5" fill="rgba(255,255,255,0.8)">Ep 12</text>
+  </g>
+
+  <!-- Bottom Action Pills matching live UI -->
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+    <!-- Resume pill -->
+    <rect x="2" y="354" width="210" height="46" rx="23" fill="rgba(23,23,23,0.92)" stroke="rgba(255,255,255,0.18)" stroke-width="1"/>
+    <polygon points="22,371.5 22,382.5 31,377" fill="#ffffff"/>
+    <text x="41" y="382" fill="#ffffff" font-size="13.5" font-weight="700">Resume S2:E6 · 0:52</text>
+
+    <!-- S1 · Episodes 3/12 pill (active white, downward chevron matching open popover) -->
+    <rect x="224" y="354" width="214" height="46" rx="23" fill="#ffffff"/>
+    <g transform="translate(240 368.5) scale(0.625)" fill="none" stroke="#000000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+      <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>
+      <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>
+    </g>
+    <text x="262" y="382" fill="#000000" font-size="13.5" font-weight="700">S1 · Episodes</text>
+    <text x="398" y="381.5" text-anchor="end" fill="rgba(0,0,0,0.65)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">3/12</text>
+    <g transform="translate(405 369) scale(0.666667)" fill="none" stroke="#000000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m6 9 6 6 6-6"/>
+    </g>
+  </g>
+</svg>
