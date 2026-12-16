@@ -1,4 +1,8 @@
-import { fetchMediaDetails, getTmdbKey } from "../../../_shared/tmdb";
+import {
+  fetchMediaDetails,
+  getTmdbKey,
+  isPartialMediaDetails,
+} from "../../../_shared/tmdb";
 
 export const onRequestGet: PagesFunction = async (context) => {
   const id = String(context.params.id || "");
@@ -13,28 +17,38 @@ export const onRequestGet: PagesFunction = async (context) => {
 
   if (!apiKey) {
     return Response.json(
-      {},
-      { headers: { "Cache-Control": "public, max-age=0, s-maxage=60" } }
+      { error: "TMDB API key not configured" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 
   try {
     const details = await fetchMediaDetails("tv", id, apiKey);
-    const hasDetails = Boolean(
-      details && details.id && details.success !== false
-    );
+    if (details?.success === false) {
+      return Response.json(
+        { error: "Not found" },
+        { status: 404, headers: { "Cache-Control": "public, max-age=60, s-maxage=300" } }
+      );
+    }
+    if (!details?.id) {
+      return Response.json(
+        { error: "TMDB details unavailable" },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    const isPartial = isPartialMediaDetails(details);
     return Response.json(details, {
       headers: {
-        "Cache-Control": hasDetails
-          ? "public, max-age=3600, s-maxage=18000, stale-while-revalidate=86400"
-          : "public, max-age=0, s-maxage=60",
+        "Cache-Control": isPartial
+          ? "public, max-age=60, s-maxage=60"
+          : "public, max-age=3600, s-maxage=18000, stale-while-revalidate=86400",
       },
     });
   } catch (err: any) {
     console.error(err);
     return Response.json(
       { error: "Failed to fetch TV details from TMDB" },
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 };

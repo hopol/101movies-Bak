@@ -1,6 +1,7 @@
 import {
   activateBackupApi,
   deactivateBackupApi,
+  fetchWithAbortRace,
   getBackupApiOrigin,
   isBackupApiActive,
   isQuotaOrFailOpenResponse,
@@ -25,7 +26,10 @@ const PROGRESS_SYNC_INTERVAL_MS = 180_000;
 
 let lastPullAt = 0;
 let pullPromise: Promise<boolean> | null = null;
+let pullAbort: AbortController | null = null;
 let pushInflightCount = 0;
+let syncEpoch = 0;
+let pushQueueTail: Promise<boolean> = Promise.resolve(false);
 
 let lastProgressPushAt = 0;
 let progressDirty = false;
@@ -390,7 +394,7 @@ async function fetchSyncOnce(
   }, SYNC_FETCH_TIMEOUT_MS);
 
   try {
-    return await fetch(url, { ...init, signal: ac.signal });
+    return await fetchWithAbortRace(url, init, ac.signal);
   } catch (err: any) {
     if (callerAborted || externalSignal?.aborted) {
       throw err?.name === "AbortError"
@@ -593,6 +597,7 @@ export async function checkPendingGroupPaired(
   signal?: AbortSignal
 ): Promise<boolean> {
   if (!pendingGroupId || isDeviceSynced()) return isDeviceSynced();
+  const epoch = syncEpoch;
   try {
     const { res, quotaOrUnavailable, offline } = await syncFetch(
       "/api/sync/state",
@@ -615,7 +620,9 @@ export async function checkPendingGroupPaired(
       updatedAt?: number;
     };
     if (!data.ok || !data.paired) return false;
+    if (epoch !== syncEpoch || isDeviceSynced()) return false;
 
+    syncEpoch++;
     localStorage.setItem(SYNC_GROUP_ID_KEY, pendingGroupId);
     setPendingGroupId(null);
     clearCachedActiveSyncCode();
@@ -674,6 +681,9 @@ export async function pairWithSyncCode(
       };
     }
 
+    syncEpoch++;
+    pullAbort?.abort();
+    pullAbort = null;
     localStorage.setItem(SYNC_GROUP_ID_KEY, data.groupId);
     setPendingGroupId(null);
     setPendingSyncPush(false);
@@ -714,6 +724,10 @@ export async function pullSyncState(force = false): Promise<boolean> {
     return pullPromise;
   }
 
+  const epoch = syncEpoch;
+  const controller = new AbortController();
+  pullAbort = controller;
+
   pullPromise = (async () => {
     try {
       const since = getLocalUpdatedAt();
@@ -723,7 +737,8 @@ export async function pullSyncState(force = false): Promise<boolean> {
         {
           cache: "no-store",
           headers: { Authorization: `Bearer ${groupId}` },
-        }
+        },
+        controller.signal
       );
       lastPullAt = Date.now();
       if (quotaOrUnavailable && !offline) {
@@ -743,7 +758,15 @@ export async function pullSyncState(force = false): Promise<boolean> {
       clearSyncPaused();
       if (data.unchanged) return false;
 
-      if (progressDirty || pushInflightCount > 0) return false;
+      if (
+        epoch !== syncEpoch ||
+        getSyncGroupId() !== groupId ||
+        progressDirty ||
+        pushInflightCount > 0 ||
+        (typeof data.updatedAt === "number" && data.updatedAt < getLocalUpdatedAt())
+      ) {
+        return false;
+      }
       if (Array.isArray(data.history)) writeJsonArray(WATCH_HISTORY_KEY, data.history);
       if (Array.isArray(data.saved)) writeJsonArray(WATCH_LATER_KEY, data.saved);
       setLocalUpdatedAt(data.updatedAt);
@@ -752,6 +775,9 @@ export async function pullSyncState(force = false): Promise<boolean> {
     } catch {
       return false;
     } finally {
+      if (pullAbort === controller) {
+        pullAbort = null;
+      }
       pullPromise = null;
     }
   })();
@@ -768,8 +794,7 @@ export interface PushSyncOptions {
   markPendingBeforeFlight?: boolean;
 }
 
-export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
-  attachSyncLifecycleListeners();
+async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
   const groupId = getSyncGroupId();
   if (!groupId) return false;
 
@@ -778,6 +803,10 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
     return false;
   }
 
+  const epoch = ++syncEpoch;
+  pullAbort?.abort();
+  pullAbort = null;
+
   const hadPendingOffline = hasPendingSyncPush();
   if (opts.markPendingBeforeFlight) {
     // Persist pending marker synchronously before pagehide keepalive flight; cleared on success
@@ -785,13 +814,17 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
   }
   const effectiveHistory =
     opts.history !== undefined
-      ? opts.history
+      ? opts.keepalive
+        ? opts.history
+        : readJsonArray(WATCH_HISTORY_KEY)
       : hadPendingOffline
       ? readJsonArray(WATCH_HISTORY_KEY)
       : undefined;
   const effectiveSaved =
     opts.saved !== undefined
-      ? opts.saved
+      ? opts.keepalive
+        ? opts.saved
+        : readJsonArray(WATCH_LATER_KEY)
       : hadPendingOffline
       ? readJsonArray(WATCH_LATER_KEY)
       : undefined;
@@ -821,12 +854,12 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
       }
     );
     if (quotaOrUnavailable && !offline) {
-      setPendingSyncPush(true);
+      if (getSyncGroupId() === groupId) setPendingSyncPush(true);
       markSyncPaused();
       return false;
     }
     if (offline || !res || !res.ok) {
-      setPendingSyncPush(true);
+      if (getSyncGroupId() === groupId) setPendingSyncPush(true);
       return false;
     }
 
@@ -837,10 +870,13 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
       updatedAt?: number;
     };
     if (!data.ok) {
-      setPendingSyncPush(true);
+      if (getSyncGroupId() === groupId) setPendingSyncPush(true);
       return false;
     }
 
+    if (getSyncGroupId() !== groupId || epoch !== syncEpoch) {
+      return false;
+    }
     if (effectiveHistoryMode === "merge" && Array.isArray(data.history)) {
       writeJsonArray(WATCH_HISTORY_KEY, data.history);
     }
@@ -858,11 +894,27 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
     }
     return true;
   } catch {
-    setPendingSyncPush(true);
+    if (getSyncGroupId() === groupId) setPendingSyncPush(true);
     return false;
   } finally {
     pushInflightCount = Math.max(0, pushInflightCount - 1);
   }
+}
+
+export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
+  attachSyncLifecycleListeners();
+  if (!getSyncGroupId()) return false;
+
+  if (opts.keepalive) {
+    return executePushSync(opts);
+  }
+
+  const next = pushQueueTail.then(
+    () => executePushSync(opts),
+    () => executePushSync(opts)
+  );
+  pushQueueTail = next.catch(() => false);
+  return next;
 }
 
 function attachSyncLifecycleListeners(): void {
@@ -925,6 +977,9 @@ export function flushHistoryProgressSync(keepalive = false): void {
 }
 
 export function disconnectSync(mode: "keep" | "clear"): void {
+  syncEpoch++;
+  pullAbort?.abort();
+  pullAbort = null;
   if (progressSyncTimer) {
     clearTimeout(progressSyncTimer);
     progressSyncTimer = null;

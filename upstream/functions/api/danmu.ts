@@ -8,6 +8,8 @@ import {
   writeDanmuCache,
 } from "../_shared/danmuCache";
 import { fetchDanmuForMedia, getDanmuApiUrl } from "../_shared/danmuService";
+import { getTmdbKey } from "../_shared/tmdb";
+import { getTmdbCandidateMetadata } from "../_shared/tvboxService";
 
 const HIT_CACHE_CONTROL =
   "public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400";
@@ -42,25 +44,26 @@ export const onRequestGet: PagesFunction = async (context) => {
   const id = url.searchParams.get("id")?.trim() || undefined;
   const type: "movie" | "tv" =
     url.searchParams.get("type") === "tv" ? "tv" : "movie";
-  const title = url.searchParams.get("title")?.trim() || undefined;
-  const enTitle = url.searchParams.get("enTitle")?.trim() || undefined;
-  const year = url.searchParams.get("year")?.trim() || undefined;
+  const clientTitle = url.searchParams.get("title")?.trim() || undefined;
+  const clientEnTitle = url.searchParams.get("enTitle")?.trim() || undefined;
+  const clientYear = url.searchParams.get("year")?.trim() || undefined;
   const season = parsePositiveInt(url.searchParams.get("season"));
   const episode = parsePositiveInt(url.searchParams.get("episode"));
 
   const env = context.env as Record<string, any>;
-  const canLookup = Boolean(title || enTitle);
-  const cacheKey = canLookup
-    ? buildDanmuCacheKey({
-        id,
-        type,
-        title,
-        enTitle,
-        year,
-        season,
-        episode,
-      })
-    : "";
+  const hasNumericId = Boolean(id && /^\d+$/.test(id));
+  const cacheKey =
+    hasNumericId || clientTitle || clientEnTitle
+      ? buildDanmuCacheKey({
+          id,
+          type,
+          title: clientTitle,
+          enTitle: clientEnTitle,
+          year: clientYear,
+          season,
+          episode,
+        })
+      : "";
 
   const cached = cacheKey ? await readDanmuCache(env, cacheKey) : null;
   if (cached && cached.isFresh) {
@@ -71,6 +74,46 @@ export const onRequestGet: PagesFunction = async (context) => {
     );
   }
 
+  let title = clientTitle;
+  let enTitle = clientEnTitle;
+  let year = clientYear;
+  let allowCacheWrite = Boolean(cacheKey);
+
+  if (hasNumericId && id) {
+    const tmdbKey = getTmdbKey(env);
+    let resolvedCanonical = false;
+    if (tmdbKey) {
+      try {
+        const meta = await getTmdbCandidateMetadata(type, id, tmdbKey);
+        const canonicalEn =
+          meta.primaryEnTitle ||
+          meta.candidateTitles.find(
+            (t) => /[a-z]/i.test(t) && !/[\u4e00-\u9fff]/.test(t)
+          );
+        const canonicalTitle =
+          meta.primaryZhTitle || meta.primaryTitles?.[0] || canonicalEn;
+        if (canonicalTitle || canonicalEn) {
+          title = canonicalTitle;
+          enTitle = canonicalEn;
+          const seasonYear =
+            type === "tv" && season
+              ? meta.seasons?.find((s) => s.seasonNumber === season)?.airYear
+              : undefined;
+          year =
+            (seasonYear ? String(seasonYear) : undefined) ||
+            meta.releaseYear ||
+            clientYear;
+          resolvedCanonical = true;
+        }
+      } catch {}
+    }
+    if (!resolvedCanonical) {
+      // Never persist unverified client-supplied titles under a shared numeric TMDB key
+      allowCacheWrite = false;
+    }
+  }
+
+  const canLookup = Boolean(title || enTitle);
   const danmuApiUrl = getDanmuApiUrl(env);
   if (!danmuApiUrl || !canLookup) {
     if (cached && cached.commentCount > 0) {
@@ -107,7 +150,7 @@ export const onRequestGet: PagesFunction = async (context) => {
     }
 
     const payload = JSON.stringify(data);
-    if (!hadError && cacheKey) {
+    if (!hadError && allowCacheWrite && cacheKey) {
       const ttlMs =
         data.comments.length >= DANMU_SPARSE_THRESHOLD
           ? DANMU_HIT_TTL_MS

@@ -61,7 +61,7 @@ Minimalist movie, TV, and anime browser with an HLS player built in Vanilla Type
 
 ## Run locally
 
-Requires Node.js 20+ and a free [TMDB API key](https://www.themoviedb.org/settings/api).
+Requires Node.js 22+ and a free [TMDB API key](https://www.themoviedb.org/settings/api).
 
 ```bash
 npm install

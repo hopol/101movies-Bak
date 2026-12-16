@@ -1,7 +1,8 @@
 import type { VodResolveResponse } from "../../src/types";
 
-export const VOD_PROXY_SIGN_TTL_SEC = 48 * 3600;
+export const VOD_PROXY_SIGN_TTL_SEC = 72 * 3600;
 export const VOD_PROXY_MAX_FUTURE_SKEW_SEC = 300;
+export type VodProxyVerifyReason = "sig-missing" | "sig-expired" | "sig-invalid";
 const SIGN_DOMAIN_PREFIX = "101movies:vod-proxy:v1:";
 
 const textEncoder = new TextEncoder();
@@ -213,36 +214,39 @@ export async function authorizeVodResolveResponse(
   };
 }
 
-export async function verifyVodProxySignature(
+export async function verifyVodProxySignatureDetailed(
   reqUrl: URL,
   signingSecret: string,
   manifestOnlyEnforced = false
-): Promise<boolean> {
+): Promise<{ ok: boolean; reason?: VodProxyVerifyReason }> {
   const trimmedSecret =
     typeof signingSecret === "string" ? signingSecret.trim() : "";
-  if (!trimmedSecret || !getWebCrypto()?.subtle) return false;
+  if (!trimmedSecret || !getWebCrypto()?.subtle) {
+    return { ok: false, reason: "sig-invalid" };
+  }
 
   const targetUrl = (reqUrl.searchParams.get("url") || "").trim();
   const sig = (reqUrl.searchParams.get("sig") || "").trim();
   const expRaw = (reqUrl.searchParams.get("exp") || "").trim();
 
-  if (!targetUrl || !sig || !/^\d+$/.test(expRaw)) return false;
+  if (!targetUrl || !sig || !/^\d+$/.test(expRaw)) {
+    return { ok: false, reason: "sig-missing" };
+  }
 
   const exp = Number(expRaw);
   const nowSec = Math.floor(Date.now() / 1000);
-  if (
-    !Number.isInteger(exp) ||
-    exp < nowSec ||
-    exp > nowSec + VOD_PROXY_SIGN_TTL_SEC + VOD_PROXY_MAX_FUTURE_SKEW_SEC
-  ) {
-    return false;
+  if (!Number.isInteger(exp) || exp < nowSec) {
+    return { ok: false, reason: "sig-expired" };
+  }
+  if (exp > nowSec + VOD_PROXY_SIGN_TTL_SEC + VOD_PROXY_MAX_FUTURE_SKEW_SEC) {
+    return { ok: false, reason: "sig-invalid" };
   }
 
   let targetParsed: URL;
   try {
     targetParsed = new URL(targetUrl);
   } catch {
-    return false;
+    return { ok: false, reason: "sig-invalid" };
   }
 
   const effectiveMode: VodProxyMode =
@@ -256,7 +260,7 @@ export async function verifyVodProxySignature(
     key,
     `${effectiveMode}\n${exp}\nu:${targetUrl}`
   );
-  if (timingSafeEqualStr(sig, expectedRaw)) return true;
+  if (timingSafeEqualStr(sig, expectedRaw)) return { ok: true };
 
   const normalizedTarget = targetParsed.toString();
   if (normalizedTarget !== targetUrl) {
@@ -264,10 +268,23 @@ export async function verifyVodProxySignature(
       key,
       `${effectiveMode}\n${exp}\nu:${normalizedTarget}`
     );
-    if (timingSafeEqualStr(sig, expectedNorm)) return true;
+    if (timingSafeEqualStr(sig, expectedNorm)) return { ok: true };
   }
 
-  return false;
+  return { ok: false, reason: "sig-invalid" };
+}
+
+export async function verifyVodProxySignature(
+  reqUrl: URL,
+  signingSecret: string,
+  manifestOnlyEnforced = false
+): Promise<boolean> {
+  const res = await verifyVodProxySignatureDetailed(
+    reqUrl,
+    signingSecret,
+    manifestOnlyEnforced
+  );
+  return res.ok;
 }
 
 export function canFallbackToVodProxySignature(

@@ -12,7 +12,7 @@ import {
   canFallbackToVodProxySignature,
   getVodProxySecretFingerprint,
   getVodProxySigningSecret,
-  verifyVodProxySignature,
+  verifyVodProxySignatureDetailed,
 } from "../_shared/vodProxySign";
 
 const EDGE_CACHE_VERSION = "v10";
@@ -66,6 +66,24 @@ function parseCacheControlTtl(cc: string): {
     freshSec: Number.isFinite(freshSec) ? freshSec : 0,
     swrSec: Number.isFinite(swrSec) ? swrSec : 0,
   };
+}
+
+function clampClientCacheControlForHit(
+  clientCc: string,
+  cachedAtMs: number,
+  freshTtlSec: number
+): string {
+  const ageSec = Math.max(0, Math.floor((Date.now() - cachedAtMs) / 1000));
+  const remainingFresh = Math.max(0, freshTtlSec - ageSec);
+  if (remainingFresh < 60) {
+    return "public, max-age=0, s-maxage=0";
+  }
+  return clientCc
+    .replace(/\bs-maxage=\d+/gi, `s-maxage=${remainingFresh}`)
+    .replace(/\bmax-age=(\d+)/gi, (_, raw) => {
+      const cur = Number(raw);
+      return `max-age=${Number.isFinite(cur) ? Math.min(cur, remainingFresh) : remainingFresh}`;
+    });
 }
 
 function applyDefaultCacheControl(headers: Headers, pathname: string): void {
@@ -145,7 +163,7 @@ export const onRequest: PagesFunction = async (context) => {
       if (!fallbackOriginAllowed) {
         return buildForbiddenResponse(
           url,
-          isVodProxy ? "guard-forbidden" : undefined
+          isVodProxy ? "origin-forbidden" : undefined
         );
       }
     } else {
@@ -154,16 +172,16 @@ export const onRequest: PagesFunction = async (context) => {
 
     if (isVodProxy && context.request.method === "GET") {
       if (signingSecret) {
-        const signedVodAllowed = await verifyVodProxySignature(
+        const sigCheck = await verifyVodProxySignatureDetailed(
           url,
           signingSecret,
           true
         );
-        if (!signedVodAllowed) {
-          return buildForbiddenResponse(url, "guard-forbidden");
+        if (!sigCheck.ok) {
+          return buildForbiddenResponse(url, sigCheck.reason || "sig-invalid");
         }
       } else if (!guard.allowed) {
-        return buildForbiddenResponse(url, "guard-forbidden");
+        return buildForbiddenResponse(url, "origin-forbidden");
       }
       ((context.data as Record<string, unknown>) ||= {}).vodProxyAuth = {
         allowedCorsOrigin,
@@ -221,8 +239,15 @@ export const onRequest: PagesFunction = async (context) => {
           (Date.now() - cachedAt) / 1000 > freshTtl;
 
         const outHeaders = new Headers(cached.headers);
-        if (clientCc) {
-          outHeaders.set("Cache-Control", clientCc);
+        if (isStale) {
+          outHeaders.set("Cache-Control", "public, max-age=0, s-maxage=0");
+        } else if (clientCc) {
+          outHeaders.set(
+            "Cache-Control",
+            cachedAt > 0 && freshTtl > 0
+              ? clampClientCacheControlForHit(clientCc, cachedAt, freshTtl)
+              : clientCc
+          );
         }
         outHeaders.delete("X-Cached-At");
         outHeaders.delete("X-Fresh-Ttl");
@@ -326,6 +351,10 @@ export const onRequest: PagesFunction = async (context) => {
         cache.put(cacheKey, toStore).catch(() => {});
       }
     }
+  }
+
+  if (bypassCacheRead && response.status === 200) {
+    headers.set("Cache-Control", "no-store");
   }
 
   return new Response(body, {

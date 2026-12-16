@@ -146,6 +146,12 @@ public class MainActivity extends Activity {
         settings.setDisplayZoomControls(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setSupportMultipleWindows(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            settings.setAllowFileAccessFromFileURLs(false);
+            settings.setAllowUniversalAccessFromFileURLs(false);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
@@ -398,6 +404,11 @@ public class MainActivity extends Activity {
         if (uri == null) return false;
         if (isAllowedInAppUri(uri)) {
             return false;
+        }
+        String scheme = uri.getScheme();
+        String lowerScheme = scheme != null ? scheme.toLowerCase(java.util.Locale.ROOT) : "";
+        if (!"http".equals(lowerScheme) && !"https".equals(lowerScheme) && !"mailto".equals(lowerScheme)) {
+            return true;
         }
         try {
             Intent external = new Intent(Intent.ACTION_VIEW, uri);

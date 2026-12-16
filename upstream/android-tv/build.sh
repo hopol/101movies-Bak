@@ -58,6 +58,10 @@ KEYSTORE_PASS="${ANDROID_KEYSTORE_PASS:-}"
 KEY_PASS="${ANDROID_KEY_PASS:-}"
 
 if [[ -z "$KEYSTORE_PATH" || ! -f "$KEYSTORE_PATH" || -z "$KEY_ALIAS" || -z "$KEYSTORE_PASS" || -z "$KEY_PASS" ]]; then
+  if [[ "${GITHUB_REF:-}" == refs/tags/tv-v* || "${REQUIRE_RELEASE_SIGNING:-0}" == "1" ]]; then
+    echo "Error: Release keystore secrets are required for release builds." >&2
+    exit 1
+  fi
   echo "Signing with ephemeral debug keystore (release secrets not configured)"
   KEYSTORE_PATH="$BUILD_DIR/debug.keystore"
   KEY_ALIAS="androiddebugkey"

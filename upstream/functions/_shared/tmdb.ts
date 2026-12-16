@@ -119,6 +119,29 @@ export function filterReleasedMedia(items: any[], minVotes = 3): any[] {
     .map(normalizeMediaItemTitles);
 }
 
+const partialMediaDetailsSet = new WeakSet<object>();
+
+export function isPartialMediaDetails(details: unknown): boolean {
+  return Boolean(
+    details && typeof details === "object" && partialMediaDetailsSet.has(details)
+  );
+}
+
+async function fetchTmdbJson(
+  url: string,
+  timeoutMs = 4500,
+  allow404 = false
+): Promise<any> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (allow404 && res.status === 404) {
+    return { success: false, _notFound: true };
+  }
+  if (!res.ok) {
+    throw new Error(`TMDB HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export const tmdbListCache = new Map<string, { results: any[]; expiresAt: number }>();
 
 export async function fetchTmdb(
@@ -144,10 +167,10 @@ export async function fetchTmdb(
   const urlPage2Zh = `${TMDB_BASE_URL}${endpoint}${separator}page=2&language=zh-CN&api_key=${apiKey}`;
 
   const [res1, res2, zhRes1, zhRes2] = await Promise.allSettled<any>([
-    fetch(urlPage1, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
-    fetch(urlPage2, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
-    fetch(urlPage1Zh, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
-    fetch(urlPage2Zh, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
+    fetchTmdbJson(urlPage1, 4500),
+    fetchTmdbJson(urlPage2, 4500),
+    fetchTmdbJson(urlPage1Zh, 4500),
+    fetchTmdbJson(urlPage2Zh, 4500),
   ]);
 
   const zhMap = new Map<number, string>();
@@ -232,10 +255,10 @@ export async function fetchTrendingRegion(
   const popUrl = `${TMDB_BASE_URL}/discover/${type}?sort_by=popularity.desc&with_origin_country=${originCountry}&vote_count.gte=${popMinVotes}`;
 
   const [recentRes, popRes, recentZhRes, popZhRes] = await Promise.allSettled<any>([
-    fetch(`${recentUrl}&api_key=${apiKey}`, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
-    fetch(`${popUrl}&api_key=${apiKey}`, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
-    fetch(`${recentUrl}&language=zh-CN&api_key=${apiKey}`, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
-    fetch(`${popUrl}&language=zh-CN&api_key=${apiKey}`, { signal: AbortSignal.timeout(4500) }).then((r) => r.json()),
+    fetchTmdbJson(`${recentUrl}&api_key=${apiKey}`, 4500),
+    fetchTmdbJson(`${popUrl}&api_key=${apiKey}`, 4500),
+    fetchTmdbJson(`${recentUrl}&language=zh-CN&api_key=${apiKey}`, 4500),
+    fetchTmdbJson(`${popUrl}&language=zh-CN&api_key=${apiKey}`, 4500),
   ]);
 
   const zhMap = new Map<number, string>();
@@ -432,24 +455,32 @@ export async function fetchMediaDetails(
   }
 
   const [enRes, zhRes] = await Promise.allSettled<any>([
-    fetch(
+    fetchTmdbJson(
       `${TMDB_BASE_URL}/${type}/${id}?language=en-US&append_to_response=credits,external_ids&api_key=${apiKey}`,
-      { signal: AbortSignal.timeout(4500) }
-    ).then((r) => r.json()),
-    fetch(
+      4500,
+      true
+    ),
+    fetchTmdbJson(
       `${TMDB_BASE_URL}/${type}/${id}?language=zh-CN&append_to_response=credits,translations,alternative_titles&api_key=${apiKey}`,
-      { signal: AbortSignal.timeout(4500) }
-    ).then((r) => r.json()),
+      4500,
+      true
+    ),
   ]);
 
   const enData: any = enRes.status === "fulfilled" && enRes.value ? enRes.value : {};
   const zhData: any = zhRes.status === "fulfilled" && zhRes.value ? zhRes.value : {};
+  const enOk = Boolean(enData?.id && enData?.success !== false);
+  const zhOk = Boolean(zhData?.id && zhData?.success !== false);
 
-  if (!enData || enData.success === false || (!enData.id && !zhData.id)) {
-    return enData?.success === false ? { success: false } : {};
+  if (!enOk && !zhOk) {
+    if (enData?.success === false || zhData?.success === false) {
+      return { success: false };
+    }
+    return {};
   }
 
-  const baseData = enData?.id ? enData : zhData;
+  const baseData = enOk ? enData : zhData;
+  const isPartial = !(enOk && zhOk);
 
   let rawZhTitle = "";
 
@@ -558,7 +589,7 @@ export async function fetchMediaDetails(
       }))
     : undefined;
 
-  return {
+  const resultObj = {
     id: baseData.id,
     media_type: type,
     title: type === "movie" ? primaryDisplayTitle || undefined : undefined,
@@ -599,6 +630,10 @@ export async function fetchMediaDetails(
       zhData.imdb_id ||
       undefined,
   };
+  if (isPartial) {
+    partialMediaDetailsSet.add(resultObj);
+  }
+  return resultObj;
 }
 
 /**

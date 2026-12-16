@@ -61,7 +61,7 @@
 
 ## 本地运行
 
-需要 Node.js 20+ 和免费的 [TMDB API 密钥](https://www.themoviedb.org/settings/api)。
+需要 Node.js 22+ 和免费的 [TMDB API 密钥](https://www.themoviedb.org/settings/api)。
 
 ```bash
 npm install

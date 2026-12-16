@@ -1084,7 +1084,7 @@ svg {
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
-  color: rgba(255, 255, 255, 0.9);
+  color: #ffffff;
   border-radius: 9999px;
   background-color: rgba(23, 23, 23, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1143,16 +1143,24 @@ svg {
   display: flex;
   align-items: center;
   gap: 5px;
-  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
+  opacity: 0.9;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), opacity 300ms ease;
+}
+
+.sync-btn.is-synced .sync-btn-inner,
+.sync-btn.is-paused .sync-btn-inner {
+  opacity: 1;
 }
 
 @media (hover: hover) {
   .sync-btn:hover .sync-btn-inner {
+    opacity: 1;
     transform: scale(1.06);
   }
 }
 
 .sync-btn:focus-visible .sync-btn-inner {
+  opacity: 1;
   transform: scale(1.06);
 }
 
@@ -2237,17 +2245,16 @@ svg {
   padding: 15px 18px;
   border: none;
   background-color: transparent;
-  color: rgba(255, 255, 255, 0.56);
+  color: #ffffff;
   cursor: pointer;
   outline: none;
   text-align: left;
-  transition: background-color 180ms ease, color 180ms ease;
+  transition: background-color 180ms ease;
 }
 
 @media (hover: hover) {
   .search-contact-btn:hover {
     background-color: rgba(255, 255, 255, 0.04);
-    color: #ffffff;
   }
 
   .search-contact-btn:hover .search-contact-text {
@@ -2255,6 +2262,7 @@ svg {
   }
 
   .search-contact-btn:hover .search-copy-btn-inner {
+    opacity: 1;
     transform: scale(1.2);
   }
 }
@@ -2268,6 +2276,7 @@ svg {
 }
 
 .search-contact-btn:focus-visible .search-copy-btn-inner {
+  opacity: 1;
   transform: scale(1.2);
 }
 
@@ -2280,9 +2289,10 @@ svg {
 }
 
 .search-contact-icon {
-  color: rgba(255, 255, 255, 0.46);
+  color: #ffffff;
+  opacity: 0.46;
   flex-shrink: 0;
-  transition: color 180ms ease;
+  transition: opacity 180ms ease;
 }
 
 .search-contact-text {
@@ -2301,7 +2311,9 @@ svg {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), color 180ms ease;
+  color: #ffffff;
+  opacity: 0.56;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), opacity 180ms ease;
 }
 
 .search-contact-btn.is-copied .search-contact-text {
@@ -2310,7 +2322,7 @@ svg {
 }
 
 .search-contact-btn.is-copied .search-copy-btn-inner {
-  color: #ffffff;
+  opacity: 1;
 }
 
 .search-guide-link {
@@ -2326,9 +2338,10 @@ svg {
   flex-shrink: 0;
   font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.62);
+  color: #ffffff;
+  opacity: 0.62;
   white-space: nowrap;
-  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), color 180ms ease;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), opacity 180ms ease;
 }
 
 .search-guide-ext-icon {
@@ -2337,13 +2350,13 @@ svg {
 
 @media (hover: hover) {
   .search-guide-link:hover .search-guide-badge-inner {
-    color: #ffffff;
+    opacity: 1;
     transform: scale(1.06);
   }
 }
 
 .search-guide-link:focus-visible .search-guide-badge-inner {
-  color: #ffffff;
+  opacity: 1;
   transform: scale(1.06);
 }
 
@@ -2356,7 +2369,8 @@ svg {
 }
 
 .search-note-icon {
-  color: rgba(255, 255, 255, 0.46);
+  color: #ffffff;
+  opacity: 0.46;
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -2620,7 +2634,7 @@ svg {
   }
 
   .player-now-playing:hover .player-now-playing-chevron {
-    color: rgba(255, 255, 255, 0.9);
+    opacity: 0.9;
   }
 }
 
@@ -2636,13 +2650,14 @@ svg {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+  opacity: 0.55;
   flex-shrink: 0;
-  transition: transform 300ms ease, color 180ms ease;
+  transition: transform 300ms ease, opacity 180ms ease;
 }
 
 .player-now-playing.is-open .player-now-playing-chevron {
-  color: #ffffff;
+  opacity: 1;
   transform: rotate(180deg);
 }
 
@@ -2657,7 +2672,7 @@ svg {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.5);
+  color: #ffffff;
 }
 
 .player-now-playing-cover img {
@@ -2671,6 +2686,7 @@ svg {
 .player-now-playing-cover svg {
   width: 15px;
   height: 15px;
+  opacity: 0.5;
 }
 
 .player-now-playing-title {
@@ -3313,16 +3329,25 @@ svg {
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: rgba(255, 255, 255, 0.92);
+  color: #ffffff;
   cursor: pointer;
   outline: none;
   transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pctrl-btn > svg {
+  opacity: 0.92;
+  transition: opacity 0.15s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .pctrl-btn:hover {
     background: rgba(255, 255, 255, 0.16);
     color: #ffffff;
+  }
+
+  .pctrl-btn:hover > svg {
+    opacity: 1;
   }
 
   .pctrl-btn.is-active:hover {
@@ -3349,6 +3374,13 @@ svg {
   opacity: 0.35;
   cursor: not-allowed;
   pointer-events: none;
+}
+
+.pctrl-btn.is-active > svg,
+.pctrl-btn.is-open > svg,
+.pctrl-btn:focus-visible > svg,
+.pctrl-btn:disabled > svg {
+  opacity: 1;
 }
 
 .pctrl-speed-wrap {
@@ -3987,14 +4019,33 @@ svg {
   transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+.server-pill-inner > svg {
+  color: #ffffff;
+  opacity: 0.85;
+  transition: opacity 300ms ease;
+}
+
 @media (hover: hover) {
   .server-pill:hover .server-pill-inner {
     transform: scale(1.06);
+  }
+
+  .server-pill:hover .server-pill-inner > svg {
+    opacity: 1;
   }
 }
 
 .server-pill:focus-visible .server-pill-inner {
   transform: scale(1.06);
+}
+
+.server-pill:focus-visible .server-pill-inner > svg {
+  opacity: 1;
+}
+
+.server-pill.is-selected .server-pill-inner > svg {
+  color: #000000;
+  opacity: 1;
 }
 
 .quality-badge {
@@ -4272,7 +4323,7 @@ svg {
   border-radius: 9999px;
   background-color: rgba(23, 23, 23, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  color: rgba(255, 255, 255, 0.85);
+  color: #ffffff;
   cursor: pointer;
   outline: none;
   transition: background-color 250ms ease, border-color 250ms ease, color 250ms ease;
@@ -4282,7 +4333,8 @@ svg {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
+  opacity: 0.85;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), opacity 250ms ease;
 }
 
 @media (hover: hover) {
@@ -4295,13 +4347,19 @@ svg {
 
   .episodes-popover-action:hover .popover-icon-inner,
   .episodes-popover-close:hover .popover-icon-inner {
+    opacity: 1;
     transform: scale(1.2);
   }
 }
 
 .episodes-popover-action:focus-visible .popover-icon-inner,
 .episodes-popover-close:focus-visible .popover-icon-inner {
+  opacity: 1;
   transform: scale(1.2);
+}
+
+.episodes-popover-action.is-active .popover-icon-inner {
+  opacity: 1;
 }
 
 .episodes-popover-action:focus-visible,
@@ -4868,7 +4926,8 @@ svg {
 .sync-modal-heading-icon {
   width: 17px;
   height: 17px;
-  color: rgba(255, 255, 255, 0.72);
+  color: #ffffff;
+  opacity: 0.72;
   flex-shrink: 0;
   pointer-events: none;
 }
@@ -4888,7 +4947,7 @@ svg {
   border-radius: 9999px;
   background-color: rgba(23, 23, 23, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  color: rgba(255, 255, 255, 0.85);
+  color: #ffffff;
   cursor: pointer;
   flex-shrink: 0;
   outline: none;
@@ -4910,13 +4969,20 @@ svg {
 .sync-modal-close-icon {
   width: 16px;
   height: 16px;
-  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
+  opacity: 0.85;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), opacity 250ms ease;
 }
 
 @media (hover: hover) {
   .sync-modal-close:hover .sync-modal-close-icon {
+    opacity: 1;
     transform: scale(1.2);
   }
+}
+
+.sync-modal-close:focus-visible .sync-modal-close-icon {
+  opacity: 1;
+  transform: scale(1.2);
 }
 
 .sync-modal-close:focus-visible .sync-modal-close-icon {
@@ -5490,9 +5556,10 @@ svg {
 }
 
 .guide-url-ext-icon {
-  color: rgba(255, 255, 255, 0.5);
+  color: #ffffff;
+  opacity: 0.5;
   flex-shrink: 0;
-  transition: color 180ms ease;
+  transition: opacity 180ms ease;
 }
 
 @media (hover: hover) {
@@ -5501,7 +5568,7 @@ svg {
   }
 
   .guide-url-link:hover .guide-url-ext-icon {
-    color: #ffffff;
+    opacity: 1;
   }
 }
 
@@ -5510,7 +5577,7 @@ svg {
 }
 
 .guide-url-link:focus-visible .guide-url-ext-icon {
-  color: #ffffff;
+  opacity: 1;
 }
 
 .guide-copy-btn {
@@ -5865,7 +5932,6 @@ html.no-focus-visible .guide-copy-btn:focus {
 
 html.no-focus-visible .search-contact-btn:focus {
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
-  color: #ffffff;
 }
 
 html.no-focus-visible .search-contact-btn:focus .search-contact-text {
@@ -5873,11 +5939,12 @@ html.no-focus-visible .search-contact-btn:focus .search-contact-text {
 }
 
 html.no-focus-visible .search-contact-btn:focus .search-copy-btn-inner {
+  opacity: 1;
   transform: scale(1.2);
 }
 
 html.no-focus-visible .search-guide-link:focus .search-guide-badge-inner {
-  color: #ffffff;
+  opacity: 1;
   transform: scale(1.06);
 }
 
@@ -5886,7 +5953,7 @@ html.no-focus-visible .guide-url-link:focus .guide-url-link-inner {
 }
 
 html.no-focus-visible .guide-url-link:focus .guide-url-ext-icon {
-  color: #ffffff;
+  opacity: 1;
 }
 
 html.no-focus-visible .guide-copy-btn:focus .guide-copy-btn-inner {
@@ -5908,14 +5975,23 @@ html.no-focus-visible .move-action-btn--primary:focus {
 html.no-focus-visible .sync-modal-close:focus .sync-modal-close-icon,
 html.no-focus-visible .episodes-popover-action:focus .popover-icon-inner,
 html.no-focus-visible .episodes-popover-close:focus .popover-icon-inner {
+  opacity: 1;
   transform: scale(1.2);
+}
+
+html.no-focus-visible .server-pill:focus .server-pill-inner > svg {
+  opacity: 1;
 }
 
 html.no-focus-visible .sync-stop-btn:focus .sync-action-btn-inner,
 html.no-focus-visible .sync-choice-btn:focus .sync-action-btn-inner,
 html.no-focus-visible .move-action-btn:focus .sync-action-btn-inner,
-html.no-focus-visible .sync-btn:focus .sync-btn-inner,
 html.no-focus-visible .clear-history-btn:focus .clear-history-btn-inner {
+  transform: scale(1.06);
+}
+
+html.no-focus-visible .sync-btn:focus .sync-btn-inner {
+  opacity: 1;
   transform: scale(1.06);
 }
 

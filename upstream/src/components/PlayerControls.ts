@@ -1197,7 +1197,7 @@ export function createPlayerControls(
         e.key === "XF86Back";
       if (isBackOrEscape && menuOpen) {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         closeMenu(true);
         return;
       }

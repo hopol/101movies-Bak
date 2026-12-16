@@ -189,6 +189,7 @@ export function openDomainMoveModal(
         e.key === "XF86Back"
       ) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         handleClose();
       }
     },

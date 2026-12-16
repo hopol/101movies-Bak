@@ -226,23 +226,6 @@ function attachSpatialNavigation() {
 
     const active = document.activeElement as HTMLElement | null;
 
-    // Handle Tizen TV Remote Return / Back button on player page when overlays are closed
-    if (e.keyCode === 10009 || e.key === "XF86Back") {
-      if (
-        !document.querySelector(".modal-backdrop") &&
-        !document.querySelector(".episodes-popover") &&
-        !document.querySelector(".now-playing-popover:not([hidden])") &&
-        window.location.pathname.startsWith("/player/")
-      ) {
-        const backBtn = document.querySelector<HTMLElement>(".back-btn");
-        if (backBtn) {
-          e.preventDefault();
-          backBtn.click();
-          return;
-        }
-      }
-    }
-
     // Do not hijack video shortcuts when focused inside active player or fullscreen
     if (
       document.fullscreenElement ||

@@ -181,6 +181,42 @@ export function deactivateBackupApi(): void {
   }
 }
 
+export function hasFreshVodProxyAuth(
+  data: VodResolveResponse | undefined,
+  minRemainingSec = 3600
+): boolean {
+  if (!data?.sources?.length) return false;
+  let sampleAuth = "";
+  for (let i = 0; i < data.sources.length && !sampleAuth; i++) {
+    const src = data.sources[i];
+    if (src.episodes) {
+      for (let j = 0; j < src.episodes.length; j++) {
+        if (src.episodes[j]?.proxyAuth) {
+          sampleAuth = src.episodes[j].proxyAuth!;
+          break;
+        }
+      }
+    }
+    if (!sampleAuth && src.seasons) {
+      for (let s = 0; s < src.seasons.length && !sampleAuth; s++) {
+        const eps = src.seasons[s]?.episodes || [];
+        for (let j = 0; j < eps.length; j++) {
+          if (eps[j]?.proxyAuth) {
+            sampleAuth = eps[j].proxyAuth!;
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (!sampleAuth) return true;
+  const match = sampleAuth.match(/\bexp=(\d+)/);
+  if (!match) return false;
+  const exp = Number(match[1]);
+  const nowSec = Math.floor(Date.now() / 1000);
+  return Number.isFinite(exp) && exp - nowSec >= minRemainingSec;
+}
+
 export function getBackupVodProxyUrl(
   targetUrl: string,
   _mode: "full" | "manifest" = "manifest",
@@ -374,7 +410,7 @@ function resetTransientPrimaryFailures(): void {
 
 // Race fetch() against an abort listener so legacy Chromium (e.g. Chrome 56 / Tizen 4.0)
 // whose native fetch ignores polyfilled AbortSignal still rejects on timeout/cancel.
-function fetchWithAbortRace(
+export function fetchWithAbortRace(
   url: string,
   init: RequestInit | undefined,
   signal: AbortSignal
@@ -1094,11 +1130,19 @@ export const api = {
   ): VodResolveResponse | undefined {
     const key = buildVodResolveKey(type, id, customKeyword, disabledIds);
     const ram = vodResolveCache.get(key);
-    if (ram) return ram;
+    if (ram) {
+      if (hasFreshVodProxyAuth(ram)) return ram;
+      vodResolveCache.delete(key);
+    }
     if (!customKeyword?.trim() && disabledIds.length === 0) {
       const apiPath = `/api/vod/resolve?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}&v=${VOD_API_VERSION}`;
       const disk = readPersistentCache<VodResolveResponse>("local", apiPath);
-      if (disk && Array.isArray(disk.sources) && disk.sources.length > 0) {
+      if (
+        disk &&
+        Array.isArray(disk.sources) &&
+        disk.sources.length > 0 &&
+        hasFreshVodProxyAuth(disk)
+      ) {
         setBoundedCache(vodResolveCache, key, disk, 80);
         return disk;
       }
@@ -1275,22 +1319,21 @@ export const api = {
       );
     }
 
-    const queryParts = [
+    const baseQueryParts = [
       `type=${encodeURIComponent(type)}`,
       `id=${encodeURIComponent(id)}`,
       `v=${VOD_API_VERSION}`,
     ];
     if (customKeyword && customKeyword.trim()) {
-      queryParts.push(`wd=${encodeURIComponent(customKeyword.trim())}`);
+      baseQueryParts.push(`wd=${encodeURIComponent(customKeyword.trim())}`);
     }
     if (disabledIds.length > 0) {
-      queryParts.push(`disabled=${encodeURIComponent(disabledIds.join(","))}`);
+      baseQueryParts.push(`disabled=${encodeURIComponent(disabledIds.join(","))}`);
     }
-    if (bypassCache) {
-      queryParts.push(`_r=${Date.now()}`);
-    }
-
-    const apiPath = `/api/vod/resolve?${queryParts.join("&")}`;
+    const persistPath = `/api/vod/resolve?${baseQueryParts.join("&")}`;
+    const apiPath = bypassCache
+      ? `${persistPath}&_r=${Date.now()}`
+      : persistPath;
     const controller = new AbortController();
     const hasCustomKeyword = Boolean(customKeyword && customKeyword.trim());
     const canPersistVod = !hasCustomKeyword && disabledIds.length === 0;
@@ -1306,7 +1349,7 @@ export const api = {
           if (canPersistVod) {
             writePersistentCache(
               "local",
-              apiPath,
+              persistPath,
               data,
               data.isOngoing ? ONGOING_VOD_RESOLVE_TTL_MS : VOD_RESOLVE_TTL_MS
             );
@@ -1338,7 +1381,10 @@ export const api = {
   ): Promise<VodResolveResponse> {
     const key = `tv:${id}:season:${seasonNumber}`;
     const ram = vodResolveCache.get(key);
-    if (ram) return ram;
+    if (ram) {
+      if (hasFreshVodProxyAuth(ram)) return ram;
+      vodResolveCache.delete(key);
+    }
 
     const apiPath = `/api/vod/resolve?type=tv&id=${encodeURIComponent(
       id

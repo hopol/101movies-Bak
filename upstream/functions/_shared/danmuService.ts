@@ -75,12 +75,17 @@ export function buildDanmuMatchFileNames(params: {
     }
     if (title && year) add(`${title} (${year}) ${epTag}`);
   } else {
-    if (title && year && !title.includes(".")) add(`${title}.${year}`);
-    if (title) add(title);
-    if (enTitle && enTitle.toLowerCase() !== title.toLowerCase()) {
-      if (year && !enTitle.includes(".")) add(`${enTitle}.${year}`);
-      add(enTitle);
+    const hasDistinctEn = Boolean(
+      enTitle && enTitle.toLowerCase() !== title.toLowerCase()
+    );
+    if (title) {
+      add(year && !title.includes(".") ? `${title}.${year}` : title);
     }
+    if (hasDistinctEn) {
+      add(year && !enTitle.includes(".") ? `${enTitle}.${year}` : enTitle);
+    }
+    if (title) add(title);
+    if (hasDistinctEn) add(enTitle);
   }
 
   return candidates;

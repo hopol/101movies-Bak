@@ -6,6 +6,7 @@ import {
   generateZhTitleVariants,
   getAllVodSites,
   getFastProbeVodSites,
+  getTmdbCandidateMetadata,
   hasPlayableStreamWithoutParsing,
   isIncompatibleTvSpinOffOrAdaptation,
   isIncompatibleVodCategory,
@@ -313,7 +314,6 @@ async function prepareProbeContext(
   // Only look up TMDB detail translations when allowed (skipped during Pass 1 D1 lookup)
   if (
     !skipTmdbDetail &&
-    !primaryZhTitle &&
     tmdbApiKey &&
     (!tmdbDetailBudget || tmdbDetailBudget.used < tmdbDetailBudget.max) &&
     tracker.used < tracker.max - 2 &&
@@ -523,7 +523,7 @@ export async function checkMediaHasPlayableStreams(
         enabledSiteIds
       );
       let available = hits.has(ctx.idx);
-      if (!available && !ctx.primaryZhTitle && tmdbApiKey) {
+      if (!available && tmdbApiKey) {
         const enriched = await prepareProbeContext(
           0,
           item,
@@ -710,9 +710,7 @@ export async function filterItemsByServerAvailability(
       for (const ctx of preparedContexts) {
         if (hitIndices.has(ctx.idx)) continue;
         if (hasEnoughResultsBefore(ctx.idx)) break;
-        if (!ctx.primaryZhTitle) {
-          detailCandidates.push(ctx);
-        }
+        detailCandidates.push(ctx);
       }
 
       const enrichedAttempted = new Set<number>();
@@ -780,7 +778,7 @@ export async function filterItemsByServerAvailability(
         const isHit = hitIndices.has(ctx.idx);
         if (isHit) {
           storeAvailabilityCache(ctx.availKey, true, ctx.primaryZhTitle);
-        } else if (ctx.primaryZhTitle || !tmdbApiKey || enrichedAttempted.has(ctx.idx)) {
+        } else if (!tmdbApiKey || enrichedAttempted.has(ctx.idx)) {
           storeAvailabilityCache(ctx.availKey, false, ctx.primaryZhTitle);
         }
       }

@@ -69,7 +69,7 @@ interface FragPtsEntry {
 interface LevelPtsState {
   frags: Map<number, FragPtsEntry>;
   initPtsByCc: Map<number, FragPtsEntry>;
-  tsCount: number;
+  tsCcs: Set<number>;
   mainOffset: number | null;
   confirmed: ConfirmedAdRange[];
 }
@@ -282,7 +282,7 @@ export function createTsPtsAdDetector(
       state = {
         frags: new Map<number, FragPtsEntry>(),
         initPtsByCc: new Map<number, FragPtsEntry>(),
-        tsCount: 0,
+        tsCcs: new Set<number>(),
         mainOffset: null,
         confirmed: [],
       };
@@ -319,13 +319,16 @@ export function createTsPtsAdDetector(
   ): FragPtsEntry | null => {
     const exact = levelState.frags.get(sn);
     if (exact) return exact;
-    if (levelState.tsCount > 0 || levelState.initPtsByCc.size === 0) {
+    if (levelState.initPtsByCc.size === 0) {
       return null;
     }
     const details = getLevelDetails(level);
     const pf = findPlaylistFragment(details, sn);
     if (!pf) return null;
     const cc = typeof pf.cc === "number" ? pf.cc : 0;
+    if (levelState.tsCcs.has(cc)) {
+      return null;
+    }
     const anchor = levelState.initPtsByCc.get(cc);
     if (!anchor) return null;
     const start = Number(pf.start);
@@ -552,8 +555,8 @@ export function createTsPtsAdDetector(
       return;
     }
 
-    if (entry.source === "ts" && (!prevExisting || prevExisting.source !== "ts")) {
-      levelState.tsCount++;
+    if (entry.source === "ts") {
+      levelState.tsCcs.add(entry.cc);
     }
     if (entry.source === "initPts" && !levelState.initPtsByCc.has(entry.cc)) {
       levelState.initPtsByCc.set(entry.cc, entry);

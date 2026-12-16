@@ -284,6 +284,26 @@ export function buildProxyCorsHeaders(reqOrigin: string): Record<string, string>
   };
 }
 
+export function mapUpstreamErrorStatus(upstreamStatus: number): number {
+  return upstreamStatus === 403 || upstreamStatus >= 500 ? 502 : upstreamStatus;
+}
+
+function buildUpstreamErrorResponse(
+  upstreamStatus: number,
+  corsHeaders: Record<string, string>
+): Response {
+  const mappedStatus = mapUpstreamErrorStatus(upstreamStatus);
+  return new Response(`Upstream HTTP ${upstreamStatus}`, {
+    status: mappedStatus,
+    headers: {
+      ...corsHeaders,
+      ...(upstreamStatus === 403 || upstreamStatus >= 500
+        ? { "X-Upstream-Status": String(upstreamStatus) }
+        : {}),
+    },
+  });
+}
+
 function getNormalizedMime(contentType: string): string {
   return (contentType || "").split(";")[0].trim().toLowerCase();
 }
@@ -671,21 +691,14 @@ export async function handleVodProxyRequest(
     let { response: upstream, finalUrl } = await fetchWithSafeRedirects(
       validation.url,
       upstreamHeaders,
-      opts.timeoutMs ?? 15000
+      opts.timeoutMs ?? 10000
     );
 
     if (!upstream.ok) {
       try {
         await upstream.body?.cancel();
       } catch {}
-      const mappedStatus = upstream.status === 403 ? 502 : upstream.status;
-      return new Response(`Upstream HTTP ${upstream.status}`, {
-        status: mappedStatus,
-        headers: {
-          ...corsHeaders,
-          ...(upstream.status === 403 ? { "X-Upstream-Status": "403" } : {}),
-        },
-      });
+      return buildUpstreamErrorResponse(upstream.status, corsHeaders);
     }
 
     let contentType = upstream.headers.get("content-type") || "";
@@ -715,20 +728,13 @@ export async function handleVodProxyRequest(
       ({ response: upstream, finalUrl } = await fetchWithSafeRedirects(
         validation.url,
         upstreamHeaders,
-        opts.timeoutMs ?? 15000
+        opts.timeoutMs ?? 10000
       ));
       if (!upstream.ok) {
         try {
           await upstream.body?.cancel();
         } catch {}
-        const mappedStatus = upstream.status === 403 ? 502 : upstream.status;
-        return new Response(`Upstream HTTP ${upstream.status}`, {
-          status: mappedStatus,
-          headers: {
-            ...corsHeaders,
-            ...(upstream.status === 403 ? { "X-Upstream-Status": "403" } : {}),
-          },
-        });
+        return buildUpstreamErrorResponse(upstream.status, corsHeaders);
       }
       contentType = upstream.headers.get("content-type") || "";
       mime = getNormalizedMime(contentType);
@@ -779,20 +785,13 @@ export async function handleVodProxyRequest(
         ({ response: upstream, finalUrl } = await fetchWithSafeRedirects(
           validation.url,
           upstreamHeaders,
-          opts.timeoutMs ?? 15000
+          opts.timeoutMs ?? 10000
         ));
         if (!upstream.ok) {
           try {
             await upstream.body?.cancel();
           } catch {}
-          const mappedStatus = upstream.status === 403 ? 502 : upstream.status;
-          return new Response(`Upstream HTTP ${upstream.status}`, {
-            status: mappedStatus,
-            headers: {
-              ...corsHeaders,
-              ...(upstream.status === 403 ? { "X-Upstream-Status": "403" } : {}),
-            },
-          });
+          return buildUpstreamErrorResponse(upstream.status, corsHeaders);
         }
         contentType = upstream.headers.get("content-type") || "";
         mime = getNormalizedMime(contentType);

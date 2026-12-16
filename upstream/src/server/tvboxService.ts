@@ -3418,7 +3418,7 @@ async function searchSingleVodSite(
   });
 }
 
-interface TmdbCandidateMetadata {
+export interface TmdbCandidateMetadata {
   candidateTitles: string[];
   primaryTitles?: string[];
   releaseYear?: string;
@@ -3426,6 +3426,7 @@ interface TmdbCandidateMetadata {
   tmdbStatus?: string;
   isUnreleased: boolean;
   primaryZhTitle?: string;
+  primaryEnTitle?: string;
   isAnimation?: boolean;
   seasons?: TmdbSeasonMeta[];
   originCountries?: string[];
@@ -3499,7 +3500,7 @@ export function isMediaUnreleased(
   return voteCount === 0;
 }
 
-async function getTmdbCandidateMetadata(
+export async function getTmdbCandidateMetadata(
   type: "movie" | "tv",
   tmdbId: string,
   tmdbApiKey?: string,
@@ -3545,6 +3546,7 @@ async function getTmdbCandidateMetadata(
   let tmdbStatus: string | undefined;
   let isUnreleased = false;
   let primaryZhTitle: string | undefined;
+  let primaryEnTitle: string | undefined;
   let isAnimation: boolean | undefined;
   let seasons: TmdbSeasonMeta[] | undefined;
   const originCountrySet = new Set<string>();
@@ -3749,7 +3751,10 @@ async function getTmdbCandidateMetadata(
               (tr?.data?.title || tr?.data?.name)
           );
           if (enTr) {
-            const enStr = String(enTr.data.title || enTr.data.name);
+            const enStr = String(enTr.data.title || enTr.data.name).trim();
+            if (!primaryEnTitle && enStr) {
+              primaryEnTitle = enStr;
+            }
             addPrimaryTitle(enStr);
             addCandidateTitle(enStr);
             break;
@@ -3801,6 +3806,7 @@ async function getTmdbCandidateMetadata(
     tmdbStatus,
     isUnreleased,
     primaryZhTitle,
+    primaryEnTitle,
     isAnimation,
     seasons,
     originCountries:
@@ -4541,11 +4547,12 @@ export async function resolveStreamsForMedia(params: {
     const targetSeason = meta.seasons?.find((s) => s.seasonNumber === normalizedSeasonNum);
     const { keywords: seasonKeywords } = buildDistinctSeasonKeyword(targetSeason, primaryQuery);
     const seasonBatchesBySite = new Map<string, RawSiteBatch>();
+    const matchedSeasonSites = new Set<string>();
     let used = 0;
 
     for (const skw of seasonKeywords.slice(0, 2)) {
       if (used >= 18) break;
-      const remSites = activeSites.filter((s) => !seasonBatchesBySite.has(s.id));
+      const remSites = activeSites.filter((s) => !matchedSeasonSites.has(s.id));
       if (remSites.length === 0) break;
       const cap = Math.min(remSites.length, 18 - used);
       used += cap;
@@ -4558,11 +4565,34 @@ export async function resolveStreamsForMedia(params: {
         onOutcome: trackOutcome,
       });
       for (const b of batches) {
-        if (!seasonBatchesBySite.has(b.site.id)) {
-          seasonBatchesBySite.set(b.site.id, b);
+        const prev = seasonBatchesBySite.get(b.site.id);
+        let mergedBatch: RawSiteBatch;
+        if (!prev) {
+          mergedBatch = { ...b, list: [...b.list] };
+          seasonBatchesBySite.set(b.site.id, mergedBatch);
+        } else {
+          const seenIds = new Set(prev.list.map((it) => String(it?.vod_id)));
+          const extras = b.list.filter((it) => !seenIds.has(String(it?.vod_id)));
+          prev.list = [...prev.list, ...extras];
+          prev.latencyMs = Math.min(prev.latencyMs, b.latencyMs);
+          mergedBatch = prev;
+        }
+        const siteMatched = assembleSeasonSourcesFromBatches({
+          batches: [mergedBatch],
+          seasonNumber: normalizedSeasonNum,
+          targetSeason,
+          allSeasons: meta.seasons,
+          primaryQuery,
+          fallbackTitles: preparedTargets,
+          isAnimation: meta.isAnimation,
+          originCountries: meta.originCountries,
+          originalLanguage: meta.originalLanguage,
+        });
+        if (siteMatched.length > 0) {
+          matchedSeasonSites.add(b.site.id);
         }
       }
-      if (seasonBatchesBySite.size >= 6) break;
+      if (matchedSeasonSites.size >= 6) break;
     }
 
     matchedSources = assembleSeasonSourcesFromBatches({

@@ -878,8 +878,7 @@ export function createHlsPlayer(
         if (
           initialSeekApplied &&
           pendingSeek > 0 &&
-          (Math.abs(video.currentTime - pendingSeek) <= 5 ||
-            video.currentTime > 1)
+          Math.abs(video.currentTime - pendingSeek) <= 5
         ) {
           pendingSeek = 0;
         }
@@ -902,7 +901,12 @@ export function createHlsPlayer(
             continuousPlayStartMs = Date.now();
           }
         }
-        options.onTimeUpdate?.(video.currentTime, video.duration || 0);
+        const awaitingInitialSeek =
+          pendingSeek > 0 &&
+          (!initialSeekApplied || Math.abs(video.currentTime - pendingSeek) > 5);
+        if (!video.seeking && !awaitingInitialSeek) {
+          options.onTimeUpdate?.(video.currentTime, video.duration || 0);
+        }
       }
     },
     { signal }
@@ -967,7 +971,7 @@ export function createHlsPlayer(
         video.removeAttribute("crossorigin");
         video.crossOrigin = null;
         disableUpscale();
-        void startPlayback();
+        void startPlayback(playbackEstablished);
         return;
       }
       const currentPlayingSrc = video.currentSrc || video.src || "";
@@ -985,7 +989,7 @@ export function createHlsPlayer(
         useDirectNativeHls = true;
         useManifestProxy = false;
         useBackupManifest = false;
-        void startPlayback();
+        void startPlayback(playbackEstablished);
       } else if (
         !triedBackupManifest &&
         !isBackupApiActive() &&
@@ -1000,7 +1004,7 @@ export function createHlsPlayer(
         useBackupManifest = true;
         useDirectNativeHls = false;
         useManifestProxy = false;
-        void startPlayback();
+        void startPlayback(playbackEstablished);
       } else {
         options.onError?.({ established: playbackEstablished });
       }
@@ -1033,12 +1037,14 @@ export function createHlsPlayer(
     }
   };
 
-  const startPlayback = async () => {
+  const startPlayback = async (preserveEstablished = false) => {
     if (destroyed || !normalizedSrc) return;
     const gen = ++playbackGen;
     initialSeekApplied = false;
-    playbackEstablished = false;
-    watchedProgressSec = 0;
+    if (!preserveEstablished) {
+      playbackEstablished = false;
+      watchedProgressSec = 0;
+    }
     lastTrackedTime = -1;
     continuousPlayStartMs = 0;
     networkErrorRetries = 0;

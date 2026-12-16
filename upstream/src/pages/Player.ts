@@ -434,6 +434,8 @@ export function mount(
   let playbackError = false;
   let midPlaybackError = false;
   let retryingStream = false;
+  let retrySeq = 0;
+  let detailsUnavailable = false;
   let triedServerIndices = new Set<number>();
   let failoverStartServerIndex = 0;
   let lastPersistedPlaybackKey = "";
@@ -1082,6 +1084,14 @@ export function mount(
           return;
         }
 
+        const prevActiveSeasonNum =
+          activeServerIndex !== null
+            ? sources[activeServerIndex]?.seasons?.[activeSeasonIndex]?.seasonNumber
+            : undefined;
+        const prevViewedSeasonNum =
+          sources[viewedServerIndex ?? activeServerIndex ?? -1]?.seasons?.[viewedSeasonIndex]
+            ?.seasonNumber;
+
         const baseSiteId = (sid: string) => sid.replace(/_(?:guo|yue)$/i, "");
         for (const retSrc of returned) {
           const seasonGroup = retSrc.seasons?.find(
@@ -1131,6 +1141,24 @@ export function mount(
           }
         }
         rebuildSourcesList();
+        if (activeServerIndex !== null && prevActiveSeasonNum !== undefined) {
+          const remappedActiveIdx = sources[activeServerIndex]?.seasons?.findIndex(
+            (s) => s.seasonNumber === prevActiveSeasonNum
+          );
+          if (remappedActiveIdx !== undefined && remappedActiveIdx >= 0) {
+            activeSeasonIndex = remappedActiveIdx;
+          }
+        }
+        if (prevViewedSeasonNum !== undefined) {
+          const vSrvIdx =
+            viewedServerIndex !== null ? viewedServerIndex : activeServerIndex ?? 0;
+          const remappedViewedIdx = sources[vSrvIdx]?.seasons?.findIndex(
+            (s) => s.seasonNumber === prevViewedSeasonNum
+          );
+          if (remappedViewedIdx !== undefined && remappedViewedIdx >= 0) {
+            viewedSeasonIndex = remappedViewedIdx;
+          }
+        }
 
         if (reqSeq !== loadSeasonSeq) {
           renderServerBar();
@@ -1500,6 +1528,8 @@ export function mount(
   }
 
   function handleBack() {
+    retrySeq++;
+    retryingStream = false;
     flushCurrentPlayback();
     const fsEl =
       document.fullscreenElement || (document as any).webkitFullscreenElement;
@@ -1557,9 +1587,13 @@ export function mount(
       triedServerIndices.clear();
       failoverStartServerIndex = serverIdx;
     }
+    retrySeq++;
     playbackError = false;
     midPlaybackError = false;
     retryingStream = false;
+    if (seekTime > 0) {
+      lastSaveTime = Date.now();
+    }
 
     const targetSeasons = targetServer.seasons || [];
     const clampedSeasonIdx =
@@ -1697,12 +1731,12 @@ export function mount(
     return trimmed.toLowerCase().replace(/\s+/g, " ");
   }
 
-  function resolveEpisodeIndexByLabelOrIndex(
+  function resolveEpisodeMatch(
     episodes: VodEpisode[],
     preferredLabel: string | undefined,
     fallbackIdx: number
-  ): number {
-    if (episodes.length === 0) return 0;
+  ): { index: number; matched: boolean } {
+    if (episodes.length === 0) return { index: 0, matched: false };
     const targetKey = normalizeEpisodeMatchKey(preferredLabel);
     if (targetKey) {
       for (let i = 0; i < episodes.length; i++) {
@@ -1712,11 +1746,23 @@ export function mount(
           normalizeEpisodeMatchKey(formatEpisodeLabel(epName, i, "en")) === targetKey ||
           normalizeEpisodeMatchKey(formatEpisodeLabel(epName, i, "zh")) === targetKey
         ) {
-          return i;
+          return { index: i, matched: true };
         }
       }
     }
-    return Math.min(Math.max(0, fallbackIdx), episodes.length - 1);
+    const inRange = fallbackIdx >= 0 && fallbackIdx < episodes.length;
+    return {
+      index: Math.min(Math.max(0, fallbackIdx), episodes.length - 1),
+      matched: !targetKey && inRange,
+    };
+  }
+
+  function resolveEpisodeIndexByLabelOrIndex(
+    episodes: VodEpisode[],
+    preferredLabel: string | undefined,
+    fallbackIdx: number
+  ): number {
+    return resolveEpisodeMatch(episodes, preferredLabel, fallbackIdx).index;
   }
 
   function resolveTargetSeasonIndex(
@@ -1865,6 +1911,7 @@ export function mount(
 
   function refreshSourcesAndRetry() {
     if (retryingStream || signal.aborted) return;
+    const myRetrySeq = ++retrySeq;
     retryingStream = true;
     syncStage();
 
@@ -1884,6 +1931,7 @@ export function mount(
     const targetTime = currentVideoTime;
 
     const resumeWithLatest = () => {
+      if (signal.aborted || myRetrySeq !== retrySeq) return;
       retryingStream = false;
       const byId = targetSourceId
         ? sources.findIndex((s) => s.sourceId === targetSourceId)
@@ -1924,7 +1972,7 @@ export function mount(
               signal
             )
             .then((res) => {
-              if (signal.aborted) return;
+              if (signal.aborted || myRetrySeq !== retrySeq) return;
               const list = res?.sources || [];
               const refreshed =
                 list.find((s) => s.sourceId === manualOverrideSource?.sourceId) ||
@@ -1937,7 +1985,7 @@ export function mount(
         : api
             .resolveVodStreams(type, id, undefined, [], signal, true)
             .then(async (res) => {
-              if (signal.aborted) return;
+              if (signal.aborted || myRetrySeq !== retrySeq) return;
               if (Array.isArray(res?.sources) && res.sources.length > 0) {
                 defaultSources = res.sources;
                 tmdbSeasonsMeta = res.tmdbSeasons || tmdbSeasonsMeta;
@@ -1958,7 +2006,7 @@ export function mount(
                   const seasonRes = await api
                     .resolveVodSeason(id, targetSeasonNum, signal)
                     .catch(() => null);
-                  if (!signal.aborted && seasonRes?.sources?.length) {
+                  if (!signal.aborted && myRetrySeq === retrySeq && seasonRes?.sources?.length) {
                     const baseId = (sid: string) =>
                       sid.replace(/_(?:guo|yue)$/i, "");
                     for (const retSrc of seasonRes.sources) {
@@ -2000,11 +2048,11 @@ export function mount(
 
     refreshPromise
       .then(() => {
-        if (signal.aborted) return;
+        if (signal.aborted || myRetrySeq !== retrySeq) return;
         resumeWithLatest();
       })
       .catch(() => {
-        if (signal.aborted) return;
+        if (signal.aborted || myRetrySeq !== retrySeq) return;
         resumeWithLatest();
       });
   }
@@ -2442,6 +2490,17 @@ export function mount(
     }
 
     if (!details) {
+      if (detailsUnavailable) {
+        if (renderedHeroKey === "unavailable") return;
+        renderedHeroKey = "unavailable";
+        const errInfo = document.createElement("div");
+        errInfo.className = "player-info";
+        errInfo.innerHTML = `<h1 class="player-title">${escapeHtml(
+          t("common.untitled")
+        )}</h1>`;
+        stageEl.replaceChildren(errInfo);
+        return;
+      }
       if (renderedHeroKey === "skeleton") return;
       renderedHeroKey = "skeleton";
 
@@ -2679,7 +2738,7 @@ export function mount(
     };
     renderWatchLaterBtn(isInWatchLater(type, details.id));
     watchLaterBtn.addEventListener("click", () => {
-      if (!details) return;
+      if (!details || !details.id) return;
       const saved = toggleWatchLater({
         id: details.id,
         media_type: type,
@@ -2912,18 +2971,22 @@ export function mount(
         const nextSeasonEps = resolvedSeasonObj
           ? resolvedSeasonObj.episodes || []
           : src.episodes || [];
-        const nextEpIdx = seasonMismatch
-          ? 0
-          : resolveEpisodeIndexByLabelOrIndex(
+        const nextEpMatch = seasonMismatch
+          ? { index: 0, matched: false }
+          : resolveEpisodeMatch(
               nextSeasonEps,
               currentEpLabel,
               activeEpisodeIndex
             );
-        const seekTime = isPlaying && !seasonMismatch ? currentVideoTime : 0;
+        const keepTime =
+          isPlaying &&
+          !seasonMismatch &&
+          (nextEpMatch.matched || activeEpisodeIndex < nextSeasonEps.length);
+        const seekTime = keepTime ? currentVideoTime : 0;
         startPlaybackWithProgress(
           absoluteIndex,
           nextSeasonIdx,
-          nextEpIdx,
+          nextEpMatch.index,
           seekTime
         );
       });
@@ -3598,7 +3661,8 @@ export function mount(
       if (
         (isEpisodePopoverOpen || isManualPickerOpen) &&
         popoverWrapRef &&
-        !popoverWrapRef.contains(targetNode)
+        !popoverWrapRef.contains(targetNode) &&
+        !(targetNode instanceof Element && targetNode.closest(".resume-pill"))
       ) {
         isEpisodePopoverOpen = false;
         isManualPickerOpen = false;
@@ -3626,6 +3690,9 @@ export function mount(
   window.addEventListener(
     "keydown",
     (e) => {
+      if (e.defaultPrevented || document.querySelector(".modal-backdrop")) {
+        return;
+      }
       if (
         e.key === "Escape" ||
         e.key === "BrowserBack" ||
@@ -3776,6 +3843,14 @@ export function mount(
       .getDetails(type, id, signal)
       .then((data) => {
         if (signal.aborted) return;
+        if (!data || !data.id || (data as any).success === false) {
+          if (!details) {
+            detailsUnavailable = true;
+            syncStage();
+          }
+          return;
+        }
+        detailsUnavailable = false;
         fullDetails = data;
         details = data;
         hlsController?.setUpscaleAnimation(isAnimationTitle(details));
@@ -3785,7 +3860,12 @@ export function mount(
         syncDanmakuForCurrentPlayback(true);
       })
       .catch(() => {
-        if (!signal.aborted && danmakuDeferTimer !== null) {
+        if (signal.aborted) return;
+        if (!details) {
+          detailsUnavailable = true;
+          syncStage();
+        }
+        if (danmakuDeferTimer !== null) {
           window.clearTimeout(danmakuDeferTimer);
           danmakuDeferTimer = null;
           syncDanmakuForCurrentPlayback(true);

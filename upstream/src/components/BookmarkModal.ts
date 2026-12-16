@@ -199,6 +199,7 @@ export function openBookmarkModal(
         e.key === "XF86Back"
       ) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         handleClose();
       }
     },

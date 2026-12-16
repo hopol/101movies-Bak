@@ -297,8 +297,13 @@ export function createVideoUpscaler(
       .finally(() => {
         isRendering = false;
         inFlightRender = null;
-        if (destroyed || !enabled || seq !== sessionSeq || !engine) {
+        if (destroyed || !enabled || !engine || !canvas) {
           rerenderPending = false;
+          return;
+        }
+        if (seq !== sessionSeq) {
+          rerenderPending = false;
+          scheduleNextFrame(sessionSeq);
           return;
         }
         if (!video.paused && !video.ended) {
