@@ -5,6 +5,11 @@ import { defineConfig, Plugin } from "vite";
 
 const VOD_API_VERSION = "17";
 const TMDB_DETAILS_VERSION = "8";
+const API_TOKEN = (
+  process.env.API_TOKEN_CURRENT ||
+  process.env.VITE_API_TOKEN ||
+  ""
+).trim();
 
 function vodApiVersionHtmlPlugin(): Plugin {
   return {
@@ -12,7 +17,8 @@ function vodApiVersionHtmlPlugin(): Plugin {
     transformIndexHtml(html) {
       return html
         .replace(/__VOD_API_VERSION__/g, VOD_API_VERSION)
-        .replace(/__TMDB_DETAILS_VERSION__/g, TMDB_DETAILS_VERSION);
+        .replace(/__TMDB_DETAILS_VERSION__/g, TMDB_DETAILS_VERSION)
+        .replace(/"__API_TOKEN__"/g, JSON.stringify(API_TOKEN));
     },
   };
 }
@@ -71,6 +77,7 @@ export default defineConfig(() => {
     define: {
       __VOD_API_VERSION__: JSON.stringify(VOD_API_VERSION),
       __TMDB_DETAILS_VERSION__: JSON.stringify(TMDB_DETAILS_VERSION),
+      __API_TOKEN__: JSON.stringify(API_TOKEN),
     },
     plugins: [vodApiVersionHtmlPlugin(), tizenEs5DownlevelPlugin(), tizenClassicBundlePlugin()],
     resolve: {

@@ -1,10 +1,12 @@
 import {
   activateBackupApi,
+  appendApiToken,
   deactivateBackupApi,
   fetchWithAbortRace,
   getBackupApiOrigin,
   isBackupApiActive,
   isQuotaOrFailOpenResponse,
+  maybeReloadForStaleApiToken,
 } from "./api";
 import { isZh, t } from "./i18n";
 import type { MediaItem } from "./types";
@@ -377,8 +379,9 @@ async function fetchSyncOnce(
   if (externalSignal?.aborted) {
     throw new DOMException("Aborted", "AbortError");
   }
+  const wireUrl = appendApiToken(url);
   if (init.keepalive) {
-    return fetch(url, init);
+    return fetch(wireUrl, init);
   }
   const ac = new AbortController();
   let callerAborted = false;
@@ -394,7 +397,7 @@ async function fetchSyncOnce(
   }, SYNC_FETCH_TIMEOUT_MS);
 
   try {
-    return await fetchWithAbortRace(url, init, ac.signal);
+    return await fetchWithAbortRace(wireUrl, init, ac.signal);
   } catch (err: any) {
     if (callerAborted || externalSignal?.aborted) {
       throw err?.name === "AbortError"
@@ -427,6 +430,7 @@ async function syncFetch(
   if (!backupOrigin) {
     try {
       const res = await fetchSyncOnce(path, init, externalSignal);
+      if (res.status === 403) maybeReloadForStaleApiToken(res, path);
       return {
         res,
         quotaOrUnavailable: isSyncFailoverStatus(res),
@@ -450,6 +454,7 @@ async function syncFetch(
         externalSignal
       );
       if (!isSyncFailoverStatus(backupRes)) {
+        if (backupRes.status === 403) maybeReloadForStaleApiToken(backupRes, path);
         return { res: backupRes, quotaOrUnavailable: false, offline: false };
       }
     } catch (err: any) {
@@ -462,6 +467,7 @@ async function syncFetch(
     try {
       const primaryRes = await fetchSyncOnce(path, init, externalSignal);
       if (!isSyncFailoverStatus(primaryRes)) {
+        if (primaryRes.status === 403) maybeReloadForStaleApiToken(primaryRes, path);
         deactivateBackupApi();
         clearSyncPaused();
         return { res: primaryRes, quotaOrUnavailable: false, offline: false };
@@ -480,6 +486,7 @@ async function syncFetch(
   try {
     primaryRes = await fetchSyncOnce(path, init, externalSignal);
     if (!isSyncFailoverStatus(primaryRes)) {
+      if (primaryRes.status === 403) maybeReloadForStaleApiToken(primaryRes, path);
       return { res: primaryRes, quotaOrUnavailable: false, offline: false };
     }
   } catch (err: any) {
@@ -499,6 +506,7 @@ async function syncFetch(
       externalSignal
     );
     if (!isSyncFailoverStatus(backupRes)) {
+      if (backupRes.status === 403) maybeReloadForStaleApiToken(backupRes, path);
       activateBackupApi();
       clearSyncPaused();
       return { res: backupRes, quotaOrUnavailable: false, offline: false };

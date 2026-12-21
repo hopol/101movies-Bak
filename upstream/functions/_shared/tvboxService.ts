@@ -618,7 +618,8 @@ export async function filterItemsByServerAvailability(
   tmdbApiKey?: string,
   concurrency = 12,
   budgetTracker: { used: number; max: number } = { used: 0, max: 32 },
-  catalogDb?: CatalogDbLike
+  catalogDb?: CatalogDbLike,
+  maxAvailableItems = 20
 ): Promise<any[]> {
   if (!Array.isArray(items) || items.length === 0) return [];
   const catalogReady = Boolean(catalogDb && (await isCatalogReady(catalogDb)));
@@ -627,7 +628,6 @@ export async function filterItemsByServerAvailability(
 
   const results: (any | null)[] = new Array(items.length).fill(null);
   // Strict Cloudflare subrequest budget: max 32 out of 50 (reserving room for TMDB & redirects)
-  const maxAvailableItems = 20;
   let availableCount = 0;
   // Cached lower-ranked hits must not displace earlier, unprobed candidates.
   const hasEnoughResultsBefore = (idx: number) =>

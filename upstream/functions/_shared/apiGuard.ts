@@ -146,21 +146,64 @@ export function evaluateSameOriginGuard(
   return { allowed: true, corsOrigin };
 }
 
+function timingSafeEqualAscii(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export interface ApiTokenGuardResult {
+  enforced: boolean;
+  allowed: boolean;
+}
+
+export function evaluateApiTokenGuard(
+  url: URL,
+  env?: Record<string, any>
+): ApiTokenGuardResult {
+  const enforceFlag = String(env?.API_TOKEN_ENFORCE || "").trim();
+  const current = String(env?.API_TOKEN_CURRENT || "").trim();
+  if (enforceFlag !== "1" || !current) {
+    return { enforced: false, allowed: true };
+  }
+  const prev = String(env?.API_TOKEN_PREV || "").trim();
+  const provided = url.searchParams.get("tk")?.trim() || "";
+  if (!provided) {
+    return { enforced: true, allowed: false };
+  }
+  const matched =
+    timingSafeEqualAscii(provided, current) ||
+    (prev.length > 0 && timingSafeEqualAscii(provided, prev));
+  return { enforced: true, allowed: matched };
+}
+
 export function buildForbiddenResponse(
   url: URL,
-  proxyReason?: string
+  proxyReason?: string,
+  corsOrigin?: string,
+  tokenInvalid?: boolean
 ): Response {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "Access-Control-Allow-Origin": url.origin,
+    "Access-Control-Allow-Origin": corsOrigin || url.origin,
     Vary: "Origin",
   });
   if (proxyReason) {
     headers.set("X-Proxy-Reason", proxyReason);
   }
-  return new Response(JSON.stringify({ error: "Forbidden" }), {
+  if (tokenInvalid) {
+    headers.set("X-Api-Token-Invalid", "1");
+    headers.set("Access-Control-Expose-Headers", "X-Api-Token-Invalid");
+  }
+  const body = tokenInvalid
+    ? { error: "Forbidden", code: "token_invalid" }
+    : { error: "Forbidden" };
+  return new Response(JSON.stringify(body), {
     status: 403,
     headers,
   });

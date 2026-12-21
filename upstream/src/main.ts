@@ -27,7 +27,7 @@ if (typeof window !== "undefined") {
     ) {
       try {
         if (typeof optionsOrX === "object" && optionsOrX !== null) {
-          origElScrollTo.call(this, optionsOrX);
+          (origElScrollTo as (options?: ScrollToOptions) => void).call(this, optionsOrX);
         } else {
           origElScrollTo.call(this, optionsOrX as number, y as number);
         }

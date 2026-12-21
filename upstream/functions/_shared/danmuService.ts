@@ -590,7 +590,11 @@ export async function fetchDanmuForMedia(
 
     if (!matchRes.ok) {
       return {
-        transientError: matchRes.status >= 500 || matchRes.status === 429,
+        transientError:
+          matchRes.status >= 500 ||
+          matchRes.status === 429 ||
+          matchRes.status === 402 ||
+          matchRes.status === 403,
       };
     }
 
@@ -660,7 +664,9 @@ export async function fetchDanmuForMedia(
         transientError:
           commentRes.status >= 500 ||
           commentRes.status === 429 ||
-          commentRes.status === 404,
+          commentRes.status === 404 ||
+          commentRes.status === 402 ||
+          commentRes.status === 403,
       };
     }
 

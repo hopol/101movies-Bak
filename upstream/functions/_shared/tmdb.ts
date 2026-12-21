@@ -30,12 +30,12 @@ export function isChineseOriginItem(item: any): boolean {
   const origLang = String(item.original_language || "").toLowerCase().trim();
   if (CHINESE_LANGS.has(origLang)) return true;
 
-  const originCountries = Array.isArray(item.origin_country)
+  const originCountries: string[] = Array.isArray(item.origin_country)
     ? item.origin_country
         .map((c: any) => String(c || "").toUpperCase().trim())
         .filter(Boolean)
     : [];
-  const prodCountries = Array.isArray(item.production_countries)
+  const prodCountries: string[] = Array.isArray(item.production_countries)
     ? item.production_countries
         .map((c: any) => String(c?.iso_3166_1 || "").toUpperCase().trim())
         .filter(Boolean)
@@ -205,14 +205,15 @@ export async function fetchTmdb(
     }
   }
 
-  const releasedCandidates = filterReleasedMedia(rawCombined, minVotes).slice(0, 24);
+  const releasedCandidates = filterReleasedMedia(rawCombined, minVotes).slice(0, 40);
   const verifiedResults = await filterItemsByServerAvailability(
     releasedCandidates,
     defaultType,
     apiKey,
     12,
     { used: 0, max: 32 },
-    catalogDb
+    catalogDb,
+    32
   );
 
   if (verifiedResults.length > 0) {
@@ -293,14 +294,15 @@ export async function fetchTrendingRegion(
     }
   }
 
-  const releasedCandidates = filterReleasedMedia(combined, 1).slice(0, 24);
+  const releasedCandidates = filterReleasedMedia(combined, 1).slice(0, 40);
   const results = await filterItemsByServerAvailability(
     releasedCandidates,
     type,
     apiKey,
     12,
     { used: 0, max: 32 },
-    catalogDb
+    catalogDb,
+    32
   );
 
   if (results.length > 0) {

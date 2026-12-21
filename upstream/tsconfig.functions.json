@@ -9,6 +9,7 @@
     "moduleDetection": "force",
     "allowImportingTsExtensions": true,
     "noEmit": true,
+    "strict": true,
     "types": ["@cloudflare/workers-types"]
   },
   "include": ["functions/**/*.ts"]

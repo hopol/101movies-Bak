@@ -390,6 +390,26 @@ export function mount(
       : [...defaultSources];
   }
 
+  function getPreferredDefaultServerIndex(): number {
+    if (savedProgress?.sourceId && sources.length > 0) {
+      const idx = sources.findIndex(
+        (s) => s.sourceId === savedProgress!.sourceId
+      );
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }
+
+  function alignServerPageToPreferred(): void {
+    if (!isPlaying && !userPagedServers && sources.length > 0) {
+      const pages = buildServerPages(sources, serverBarWidth, detectedQualities);
+      serverPage = findPageForSourceIndex(
+        pages,
+        getPreferredDefaultServerIndex()
+      );
+    }
+  }
+
   const detectedQualities: Record<string, string> = {};
   sources.forEach((src) => {
     const q = api.getCachedManifestQuality(src.episodes?.[0]?.url);
@@ -426,6 +446,7 @@ export function mount(
   let lastSaveTime = 0;
   let currentVideoTime = 0;
   let serverPage = 0;
+  let userPagedServers = false;
   let serverBarWidth =
     typeof window !== "undefined" ? Math.max(320, window.innerWidth - 420) : 800;
 
@@ -1388,8 +1409,7 @@ export function mount(
           activeServerIndex = newIdx >= 0 ? newIdx : 1;
         } else {
           rebuildSourcesList();
-          const pages = buildServerPages(sources, serverBarWidth, detectedQualities);
-          serverPage = findPageForSourceIndex(pages, 0);
+          alignServerPageToPreferred();
         }
 
         syncStage();
@@ -1405,7 +1425,8 @@ export function mount(
   function getDerivedState() {
     const activeServer =
       activeServerIndex !== null ? sources[activeServerIndex] || null : null;
-    const episodeSourceServer = activeServer || sources[0] || null;
+    const episodeSourceServer =
+      activeServer || sources[getPreferredDefaultServerIndex()] || sources[0] || null;
     const seasons = episodeSourceServer?.seasons || [];
     const displaySeasons = getDisplaySeasons(seasons);
     const hasMultipleSeasons = displaySeasons.length > 1;
@@ -2912,7 +2933,9 @@ export function mount(
     list.className = "server-pills-list";
 
     const effectiveSelectedIndex =
-      activeServerIndex !== null ? activeServerIndex : 0;
+      activeServerIndex !== null
+        ? activeServerIndex
+        : getPreferredDefaultServerIndex();
     visiblePageItems.forEach(({ src, absoluteIndex }) => {
       const isSelected = effectiveSelectedIndex === absoluteIndex;
       const isHighPing = src.latencyMs >= HIGH_PING_THRESHOLD_MS;
@@ -3008,6 +3031,7 @@ export function mount(
       prevSrvBtn.innerHTML = icons.chevronLeft("server-nav-icon");
       prevSrvBtn.addEventListener("click", () => {
         if (serverPage > 0) {
+          userPagedServers = true;
           serverPage -= 1;
           renderServerBar();
         }
@@ -3022,6 +3046,7 @@ export function mount(
       nextSrvBtn.innerHTML = icons.chevronRight("server-nav-icon");
       nextSrvBtn.addEventListener("click", () => {
         if (serverPage < totalServerPages - 1) {
+          userPagedServers = true;
           serverPage += 1;
           renderServerBar();
         }
@@ -3181,7 +3206,7 @@ export function mount(
             ? viewedServerIndex
             : activeServerIndex !== null
             ? activeServerIndex
-            : 0;
+            : getPreferredDefaultServerIndex();
         const popoverServer =
           sources[popoverServerIdx] || derived.episodeSourceServer;
         const popoverSeasons = popoverServer?.seasons || [];
@@ -3780,6 +3805,7 @@ export function mount(
     const nextW = serverBarEl.clientWidth;
     if (nextW > 0 && nextW !== serverBarWidth) {
       serverBarWidth = nextW;
+      alignServerPageToPreferred();
       renderServerBar();
     }
   };
@@ -3886,6 +3912,7 @@ export function mount(
         if (signal.aborted) return;
         defaultSources = res.sources || [];
         rebuildSourcesList();
+        alignServerPageToPreferred();
         tmdbSeasonsMeta = res.tmdbSeasons || [];
         lastSearchQuery = res.searchQuery || lastSearchQuery;
         defaultSources.forEach((src) => {
@@ -3912,6 +3939,9 @@ export function mount(
   // Fetch VOD stream sources if not already cached
   if (!cachedVod) {
     loadVodStreams(false);
+  } else {
+    alignServerPageToPreferred();
+    renderServerBar();
   }
   restoreManualPickFromProgress();
 

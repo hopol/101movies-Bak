@@ -44,18 +44,22 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   let mediaType: "movie" | "tv" =
     safeSessionGet("trending_media_type") === "tv" ? "tv" : "movie";
-  let movieCategory =
-    normalizeCategoryId(safeSessionGet("home_movie_category")) || "all";
-  let tvCategory =
-    normalizeCategoryId(safeSessionGet("home_tv_category")) || "all";
+  let category =
+    normalizeCategoryId(
+      safeSessionGet("home_category") ||
+        safeSessionGet(
+          mediaType === "tv" ? "home_tv_category" : "home_movie_category"
+        )
+    ) || "all";
 
-  let trendingMovies: MediaItem[] = api.getCachedTrendingMovies(movieCategory) || [];
-  let trendingTV: MediaItem[] = api.getCachedTrendingTV(tvCategory) || [];
-  let loadingMovies = !api.getCachedTrendingMovies(movieCategory);
-  let loadingTV = !api.getCachedTrendingTV(tvCategory);
+  let trendingMovies: MediaItem[] = api.getCachedTrendingMovies(category) || [];
+  let trendingTV: MediaItem[] = api.getCachedTrendingTV(category) || [];
+  let loadingMovies = !api.getCachedTrendingMovies(category);
+  let loadingTV = !api.getCachedTrendingTV(category);
+  let loadedMovieCategory = trendingMovies.length > 0 ? category : "";
+  let loadedTvCategory = trendingTV.length > 0 ? category : "";
 
-  const getStorageKey = () =>
-    `trending_page_${mediaType}_${mediaType === "movie" ? movieCategory : tvCategory}`;
+  const getStorageKey = () => `trending_page_${mediaType}_${category}`;
 
   const readSavedPage = () => {
     const saved = safeSessionGet(getStorageKey());
@@ -110,16 +114,18 @@ export function mount(container: HTMLElement): ViewCleanup {
         } catch {}
         page = readSavedPage();
         updateMediaToggle();
-        categoryTrack.setActive(
-          mediaType === "movie" ? movieCategory : tvCategory,
-          true
-        );
-        if (mediaType === "movie" && !moviesRequested) {
-          void loadMovies(movieCategory);
-        } else if (mediaType === "tv" && !tvRequested) {
-          void loadTV(tvCategory);
+        if (mediaType === "movie") {
+          if (!moviesRequested || loadedMovieCategory !== category || errorMovies) {
+            void loadMovies(category);
+          } else {
+            renderGrid();
+          }
         } else {
-          renderGrid();
+          if (!tvRequested || loadedTvCategory !== category || errorTV) {
+            void loadTV(category);
+          } else {
+            renderGrid();
+          }
         }
       },
       { signal }
@@ -134,7 +140,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   const categoryTrack = createPillTrack({
     items: getLocalizedCategories(),
-    activeId: mediaType === "movie" ? movieCategory : tvCategory,
+    activeId: category,
     pillWidth: gridState.isMobileView
       ? CATEGORY_PILL_WIDTH_MOBILE
       : CATEGORY_PILL_WIDTH_DESKTOP,
@@ -142,24 +148,18 @@ export function mount(container: HTMLElement): ViewCleanup {
     leftAriaLabel: t("common.scrollCatsLeft"),
     rightAriaLabel: t("common.scrollCatsRight"),
     onSelect: (id) => {
+      const activeError = mediaType === "movie" ? errorMovies : errorTV;
+      if (category === id && !activeError) return;
+      category = id;
+      try {
+        sessionStorage.setItem("home_category", id);
+      } catch {}
+      page = readSavedPage();
+      categoryTrack.setActive(id, true);
       if (mediaType === "movie") {
-        if (movieCategory === id && !errorMovies) return;
-        movieCategory = id;
-        try {
-          sessionStorage.setItem("home_movie_category", id);
-        } catch {}
-        page = readSavedPage();
-        categoryTrack.setActive(id, true);
-        loadMovies(id);
+        void loadMovies(id);
       } else {
-        if (tvCategory === id && !errorTV) return;
-        tvCategory = id;
-        try {
-          sessionStorage.setItem("home_tv_category", id);
-        } catch {}
-        page = readSavedPage();
-        categoryTrack.setActive(id, true);
-        loadTV(id);
+        void loadTV(id);
       }
     },
     signal,
@@ -382,6 +382,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   function loadMovies(cat: string): Promise<void> {
     moviesRequested = true;
+    loadedMovieCategory = cat;
     if (movieFetchAbort) {
       movieFetchAbort.abort();
       movieFetchAbort = null;
@@ -411,6 +412,7 @@ export function mount(container: HTMLElement): ViewCleanup {
         if (signal.aborted || reqSignal.aborted) return;
         trendingMovies = [];
         errorMovies = true;
+        loadedMovieCategory = "";
       })
       .finally(() => {
         if (!signal.aborted && !reqSignal.aborted) {
@@ -422,6 +424,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   function loadTV(cat: string): Promise<void> {
     tvRequested = true;
+    loadedTvCategory = cat;
     if (tvFetchAbort) {
       tvFetchAbort.abort();
       tvFetchAbort = null;
@@ -451,6 +454,7 @@ export function mount(container: HTMLElement): ViewCleanup {
         if (signal.aborted || reqSignal.aborted) return;
         trendingTV = [];
         errorTV = true;
+        loadedTvCategory = "";
       })
       .finally(() => {
         if (!signal.aborted && !reqSignal.aborted) {
@@ -463,16 +467,14 @@ export function mount(container: HTMLElement): ViewCleanup {
   updateControlWidths();
   renderGrid();
   const activeLoad =
-    mediaType === "movie"
-      ? loadMovies(movieCategory)
-      : loadTV(tvCategory);
+    mediaType === "movie" ? loadMovies(category) : loadTV(category);
   void activeLoad.finally(() => {
     if (signal.aborted) return;
     inactivePreloadTimer = setTimeout(() => {
       inactivePreloadTimer = null;
       if (signal.aborted) return;
-      if (!tvRequested) void loadTV(tvCategory);
-      if (!moviesRequested) void loadMovies(movieCategory);
+      if (!tvRequested) void loadTV(category);
+      if (!moviesRequested) void loadMovies(category);
     }, 150);
   });
 

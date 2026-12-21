@@ -32,6 +32,12 @@ const TMDB_DETAILS_VERSION =
     ? __TMDB_DETAILS_VERSION__
     : "8";
 
+declare const __API_TOKEN__: string | undefined;
+const API_TOKEN =
+  typeof __API_TOKEN__ === "string" ? __API_TOKEN__.trim() : "";
+const API_TOKEN_RELOAD_KEY = "__app_api_token_reload_ts";
+const API_TOKEN_RELOAD_COOLDOWN_MS = 60_000;
+
 const API_LS_PREFIX = "api_cache_v7:";
 const API_SS_PREFIX = "api_search_v7:";
 
@@ -96,6 +102,48 @@ function isLocalhost(): boolean {
   if (typeof window === "undefined") return false;
   const host = window.location.hostname;
   return host === "localhost" || host === "127.0.0.1";
+}
+
+export function appendApiToken(url: string): string {
+  if (!API_TOKEN || !url || isLocalhost()) return url;
+  if (/[?&]tk=/.test(url)) return url;
+  const hashIdx = url.indexOf("#");
+  const base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const hash = hashIdx >= 0 ? url.slice(hashIdx) : "";
+  const sep = base.indexOf("?") >= 0 ? "&" : "?";
+  return `${base}${sep}tk=${encodeURIComponent(API_TOKEN)}${hash}`;
+}
+
+export function maybeReloadForStaleApiToken(
+  res: Response,
+  requestPath = ""
+): void {
+  if (typeof window === "undefined" || isLocalhost() || res.status !== 403) {
+    return;
+  }
+  if (requestPath.indexOf("/api/vod/proxy") !== -1) {
+    return;
+  }
+  if (res.headers.get("cf-mitigated")) {
+    return;
+  }
+  const tokenHeader = res.headers.get("X-Api-Token-Invalid");
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  const isStaleToken =
+    tokenHeader === "1" || (Boolean(API_TOKEN) && ct.indexOf("text/html") !== -1);
+  if (!isStaleToken) {
+    return;
+  }
+  try {
+    const last = Number(
+      window.sessionStorage?.getItem(API_TOKEN_RELOAD_KEY) || 0
+    );
+    if (last && Date.now() - last < API_TOKEN_RELOAD_COOLDOWN_MS) {
+      return;
+    }
+    window.sessionStorage?.setItem(API_TOKEN_RELOAD_KEY, String(Date.now()));
+    window.location.reload();
+  } catch {}
 }
 
 export function getBackupApiOrigin(): string {
@@ -497,11 +545,17 @@ async function fetchJsonFromOrigin<T>(
   signal?: AbortSignal,
   timeoutMs = BACKUP_FETCH_TIMEOUT_MS
 ): Promise<T> {
-  const res = await fetchWithTimeout(fullUrl, undefined, timeoutMs, signal);
+  const res = await fetchWithTimeout(
+    appendApiToken(fullUrl),
+    undefined,
+    timeoutMs,
+    signal
+  );
   if (isQuotaOrFailOpenResponse(res)) {
     throw new Error(`Backup API unavailable (HTTP ${res.status})`);
   }
   if (!res.ok) {
+    maybeReloadForStaleApiToken(res, fullUrl);
     throw new Error(`HTTP ${res.status}`);
   }
   return (await res.json()) as T;
@@ -574,7 +628,10 @@ async function fetchPrimaryWithTimeout(
 
   try {
     const earlyRes = await consumeEarlyFetch(path, controller.signal);
-    return earlyRes || (await fetchWithAbortRace(path, undefined, controller.signal));
+    return (
+      earlyRes ||
+      (await fetchWithAbortRace(appendApiToken(path), undefined, controller.signal))
+    );
   } catch (err: any) {
     if (abortedByCaller || externalSignal?.aborted) {
       throw err?.name === "AbortError"
@@ -667,7 +724,7 @@ async function fetchJsonWithLocalFallback<T>(
       res = await fetchPrimaryWithTimeout(path, signal, effectivePrimaryTimeout);
     } else {
       const earlyRes = !isLocalhost() ? await consumeEarlyFetch(path, signal) : null;
-      res = earlyRes || (await fetch(path, { signal }));
+      res = earlyRes || (await fetch(appendApiToken(path), { signal }));
     }
   } catch (err: any) {
     const isTimeoutErr =
@@ -725,6 +782,7 @@ async function fetchJsonWithLocalFallback<T>(
   }
 
   if (!res.ok) {
+    maybeReloadForStaleApiToken(res, path);
     if (isLocalhost() && canUseRemoteFallback && res.status === 500) {
       // Allow local fallback only when local dev server lacks TMDB key, without poisoning valid transient errors
       let errData: any = null;
@@ -987,8 +1045,8 @@ function buildTrendingPath(type: "movie" | "tv", genre?: string): string {
   const resolved = resolveEffectiveGenre(type, genre);
   const query =
     resolved && resolved !== "all"
-      ? `?genre=${encodeURIComponent(resolved)}&v=7`
-      : "?v=7";
+      ? `?genre=${encodeURIComponent(resolved)}&v=8`
+      : "?v=8";
   return `/api/tmdb/trending/${type}${query}`;
 }
 
@@ -1002,7 +1060,7 @@ function buildRankingsPath(
     resolved && resolved !== "all"
       ? `&genre=${encodeURIComponent(resolved)}`
       : "";
-  return `/api/tmdb/discover/${type}?year=${year}${genreQuery}&v=7`;
+  return `/api/tmdb/discover/${type}?year=${year}${genreQuery}&v=8`;
 }
 
 function normalizeSearchQuery(query: string): {

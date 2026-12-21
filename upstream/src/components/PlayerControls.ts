@@ -619,7 +619,7 @@ export function createPlayerControls(
   };
 
   // Prevent bar/menu clicks from bubbling into hitArea or container handlers
-  [bar, menuEl, centerPlayBtn].forEach((el) => {
+  ([bar, menuEl, centerPlayBtn] as HTMLElement[]).forEach((el) => {
     el.addEventListener(
       "pointerdown",
       (e: PointerEvent) => {

@@ -12,7 +12,7 @@ Minimalist movie, TV, and anime browser with an HLS player built in Vanilla Type
 
 * **Seek Preview** *(Desktop)*: Hover or scrub thumbnails directly above the progress bar
 * **5.1 / 7.1 Surround** *(Desktop, 6+ channels)*: Native Web Audio upmixer with fullscreen support and automatic multichannel passthrough
-* **AI 2× Upscale** *(Desktop, WebGPU / WebGL2)*: Real time Anime4K upscaling with automatic anime and live action weights
+* **AI Enhance** *(Desktop, WebGPU / WebGL2)*: Real time 2× Anime4K upscaling with automatic anime and live action weights, debanding, and automatic SDR to HDR on HDR displays
 * **Danmaku** *(Desktop, Chinese UI)*: Lightweight 2D Canvas overlay in the upper area
 
 ## Seasons, Sources & Sync
