@@ -1,6 +1,37 @@
 import type { MediaItem } from "./types";
 import { icons } from "./icons";
 import { pushSyncState } from "./sync";
+import {
+  getBrowseMetrics,
+  getGridLayout,
+  type BrowseDensity,
+  type BrowseLayoutMetrics,
+  type GridLayoutConfig,
+  type ResponsiveGridState,
+  GRID_COLS_CLASS,
+  GRID_ROWS_CLASS,
+  isCompactDesktopHeight,
+  applyBrowsePageWidth,
+  applyBrowseGridLayout,
+  attachTopBarLayout,
+} from "./layoutEngine";
+
+export {
+  getBrowseMetrics,
+  getGridLayout,
+  GRID_COLS_CLASS,
+  GRID_ROWS_CLASS,
+  isCompactDesktopHeight,
+  applyBrowsePageWidth,
+  applyBrowseGridLayout,
+  attachTopBarLayout,
+};
+export type {
+  BrowseDensity,
+  BrowseLayoutMetrics,
+  GridLayoutConfig,
+  ResponsiveGridState,
+};
 
 const WATCH_HISTORY_KEY = "watch_history";
 const WATCH_LATER_KEY = "watch_later";
@@ -81,6 +112,20 @@ export function safeSessionGet(key: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function safeLocalGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function safeLocalSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
 }
 
 function loadStoredMediaList(storageKey: string): MediaItem[] {
@@ -188,102 +233,6 @@ export function resolveMediaItemType(item: MediaItem): "movie" | "tv" {
   return item.media_type === "tv" || (!item.media_type && !item.title && item.name)
     ? "tv"
     : "movie";
-}
-
-export interface GridLayoutConfig {
-  cols: number;
-  rows: number;
-  maxGridHeight?: number;
-}
-
-export const GRID_COLS_CLASS: Record<number, string> = {
-  2: "grid-cols-2",
-  3: "grid-cols-3",
-  4: "grid-cols-4",
-  5: "grid-cols-5",
-  6: "grid-cols-6",
-  8: "grid-cols-8",
-};
-
-export const GRID_ROWS_CLASS: Record<number, string> = {
-  1: "grid-rows-1",
-  2: "grid-rows-2",
-  3: "grid-rows-3",
-};
-
-/**
- * Selects column/row counts and optional vertical max-height cap based on both
- * viewport width and height so poster grids maintain near-2:3 framing and
- * uniform vertical margins on both widescreen and tall displays.
- */
-export function getGridLayout(
-  width: number,
-  height: number,
-  twoRowMobileHeader = false
-): GridLayoutConfig {
-  const px = width >= 768 ? 64 : width >= 640 ? 48 : 32;
-  const colGap = width >= 768 ? 28 : width >= 640 ? 20 : 12;
-  const rowGap = width >= 768 ? 20 : width >= 640 ? 16 : 10;
-  const textH = width >= 640 ? 48 : 38;
-  const topBarH = width >= 640 ? 66 : twoRowMobileHeader ? 96 : 50;
-  const botClear = width >= 768 ? 78 : width >= 640 ? 74 : 54;
-  const py = width >= 768 ? 20 : width >= 640 ? 16 : 12;
-
-  const availH = Math.max(160, height - topBarH - botClear - py * 2);
-  const availW = Math.max(240, width - px);
-
-  if (height < 500) {
-    const cols = width >= 768 ? 6 : width >= 640 ? 3 : 2;
-    return { cols, rows: 1 };
-  }
-
-  let candidates: [number, number][];
-  if (width >= 1280) candidates = [[8, 2], [6, 2], [5, 2], [6, 3], [5, 3], [4, 3]];
-  else if (width >= 768) candidates = [[6, 2], [5, 2], [4, 2], [4, 3], [6, 3], [5, 3]];
-  else if (width >= 640) candidates = [[3, 2], [3, 3]];
-  else candidates = [[2, 2], [2, 3]];
-
-  let best: { cols: number; rows: number; gridH: number; score: number } | null = null;
-
-  for (let i = 0; i < candidates.length; i++) {
-    const [cols, rows] = candidates[i];
-    const cardW = (availW - (cols - 1) * colGap) / cols;
-    const rawPosterH = (availH - (rows - 1) * rowGap - rows * textH) / rows;
-    if (rawPosterH < cardW * 1.15) continue;
-
-    const maxPosterH = cardW * 1.75;
-    const posterH = Math.min(maxPosterH, rawPosterH);
-    const gridH = rows * (posterH + textH) + (rows - 1) * rowGap;
-    const fill = gridH / availH;
-    const ratio = posterH / cardW;
-    const distortion = Math.abs(ratio - 1.5);
-    const gapEach = py + (availH - gridH) / 2;
-    const orderBonus =
-      (candidates.length - i) * 0.04 + (i === 0 && gapEach <= 34 ? 0.55 : 0);
-    const score = fill * 2.2 - distortion * 0.4 + orderBonus;
-
-    if (!best || score > best.score) {
-      best = { cols, rows, gridH: Math.round(gridH), score };
-    }
-  }
-
-  if (!best) {
-    const [cols, rows] = candidates[0];
-    return { cols, rows };
-  }
-
-  return {
-    cols: best.cols,
-    rows: best.rows,
-    maxGridHeight: best.gridH < availH - 2 ? best.gridH : undefined,
-  };
-}
-
-export interface ResponsiveGridState {
-  colsPerRow: number;
-  rowsPerPage: number;
-  maxGridHeight?: number;
-  isMobileView: boolean;
 }
 
 let safeAreaProbeEl: HTMLDivElement | null = null;
@@ -454,12 +403,18 @@ export function getResponsiveGridState(twoRowMobileHeader = false): ResponsiveGr
   const rawH =
     standaloneH ?? (typeof window !== "undefined" ? window.innerHeight : 720);
   const h = Math.max(320, rawH - getSafeAreaVerticalInset(w));
-  const layout = getGridLayout(w, h, twoRowMobileHeader);
+  const metrics = getBrowseMetrics(w, rawH, twoRowMobileHeader);
+  const layout = getGridLayout(w, h, twoRowMobileHeader, rawH);
   return {
     colsPerRow: layout.cols,
     rowsPerPage: layout.rows,
     maxGridHeight: layout.maxGridHeight,
-    isMobileView: w < 640,
+    maxPageWidth: layout.maxPageWidth,
+    compactMeta: layout.compactMeta,
+    isMobileView: metrics.isMobile,
+    isCompactDesktop: metrics.isCompactDesktop,
+    density: metrics.density,
+    metrics,
   };
 }
 
@@ -479,7 +434,13 @@ export function observeResponsiveGrid(
       next.colsPerRow !== current.colsPerRow ||
       next.rowsPerPage !== current.rowsPerPage ||
       next.maxGridHeight !== current.maxGridHeight ||
-      next.isMobileView !== current.isMobileView
+      next.maxPageWidth !== current.maxPageWidth ||
+      next.compactMeta !== current.compactMeta ||
+      next.isMobileView !== current.isMobileView ||
+      next.isCompactDesktop !== current.isCompactDesktop ||
+      next.density !== current.density ||
+      next.metrics.colGap !== current.metrics.colGap ||
+      next.metrics.rowGap !== current.metrics.rowGap
     ) {
       current = next;
       onChange(next);
@@ -739,7 +700,7 @@ export interface PillTrackItem {
 export interface PillTrackController {
   root: HTMLElement;
   setActive: (id: string, smooth?: boolean) => void;
-  setPillWidth: (width: number, smooth?: boolean) => void;
+  setPillWidth: (width: number, smooth?: boolean, autoWidth?: boolean) => void;
   scrollByDirection: (direction: -1 | 1) => void;
 }
 
@@ -757,11 +718,13 @@ export function createPillTrack(opts: {
   rightAriaLabel: string;
   tabularNums?: boolean;
   fixedVisibleCount?: number;
+  autoWidth?: boolean;
   onSelect: (id: string) => void;
   signal: AbortSignal;
 }): PillTrackController {
   const pillGap = opts.pillGap ?? 4;
   let pillWidth = opts.pillWidth;
+  let autoWidth = Boolean(opts.autoWidth);
   let activeId = opts.activeId;
   let isDragging = false;
   let hasDragged = false;
@@ -778,7 +741,11 @@ export function createPillTrack(opts: {
   leftBtn.innerHTML = icons.chevronLeft("pill-arrow-icon");
 
   const track = document.createElement("div");
-  track.className = `pill-track no-scrollbar ${opts.trackClass}`;
+  track.className = cn(
+    "pill-track no-scrollbar",
+    opts.trackClass,
+    autoWidth && "pill-track--auto"
+  );
 
   const inner = document.createElement("div");
   inner.className = "pill-track-inner";
@@ -786,7 +753,9 @@ export function createPillTrack(opts: {
   const indicator = document.createElement("div");
   indicator.className = "pill-indicator";
   indicator.setAttribute("aria-hidden", "true");
-  indicator.style.width = `${pillWidth}px`;
+  if (!autoWidth) {
+    indicator.style.width = `${pillWidth}px`;
+  }
   inner.appendChild(indicator);
 
   const buttons = new Map<string, HTMLButtonElement>();
@@ -794,7 +763,9 @@ export function createPillTrack(opts: {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = cn("pill-btn", opts.tabularNums && "tabular-nums");
-    btn.style.width = `${pillWidth}px`;
+    if (!autoWidth) {
+      btn.style.width = `${pillWidth}px`;
+    }
     btn.tabIndex = 0;
     btn.innerHTML = `<span class="pill-btn-label">${escapeHtml(item.label)}</span>`;
     btn.addEventListener(
@@ -821,7 +792,17 @@ export function createPillTrack(opts: {
 
   const updateScrollButtons = () => {
     if (track.clientWidth <= 0) return;
-    const canScroll = track.scrollWidth > track.clientWidth + 4;
+    const cs =
+      typeof window !== "undefined" ? window.getComputedStyle(root) : null;
+    const padX = cs
+      ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+      : 8;
+    const availWithoutArrows = Math.max(0, root.clientWidth - padX);
+    const canScroll = opts.fixedVisibleCount
+      ? track.scrollWidth > track.clientWidth + 4
+      : availWithoutArrows > 0
+        ? track.scrollWidth > availWithoutArrows + 4
+        : track.scrollWidth > track.clientWidth + 4;
     leftBtn.style.display = canScroll ? "" : "none";
     rightBtn.style.display = canScroll ? "" : "none";
     leftBtn.disabled = !canScroll || track.scrollLeft <= 4;
@@ -834,10 +815,35 @@ export function createPillTrack(opts: {
     return idx >= 0 ? idx : 0;
   };
 
-  const updateVisualState = () => {
+  const updateVisualState = (animate = true) => {
+    if (autoWidth) {
+      opts.items.forEach((item) => {
+        const btn = buttons.get(item.id);
+        if (!btn) return;
+        const isSelected = item.id === activeId;
+        btn.classList.toggle("is-active", isSelected);
+        btn.setAttribute("aria-pressed", String(isSelected));
+        btn.style.width = "";
+      });
+      const activeItem = opts.items[getActiveIndex()];
+      const activeBtn = activeItem ? buttons.get(activeItem.id) : undefined;
+      if (activeBtn && activeBtn.offsetWidth > 0) {
+        applyIndicatorPosition(
+          indicator,
+          `translate3d(${activeBtn.offsetLeft}px, 0, 0)`,
+          animate,
+          activeBtn.offsetWidth
+        );
+      }
+      return;
+    }
     const idx = getActiveIndex();
-    indicator.style.width = `${pillWidth}px`;
-    indicator.style.transform = `translate3d(${idx * (pillWidth + pillGap)}px, 0, 0)`;
+    applyIndicatorPosition(
+      indicator,
+      `translate3d(${idx * (pillWidth + pillGap)}px, 0, 0)`,
+      animate,
+      pillWidth
+    );
     opts.items.forEach((item) => {
       const btn = buttons.get(item.id);
       if (!btn) return;
@@ -850,6 +856,19 @@ export function createPillTrack(opts: {
 
   const centerTrack = (smooth: boolean) => {
     if (opts.items.length === 0) return;
+    if (autoWidth) {
+      const activeItem = opts.items[getActiveIndex()];
+      const activeBtn = activeItem ? buttons.get(activeItem.id) : undefined;
+      if (activeBtn) {
+        const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+        const target =
+          activeBtn.offsetLeft - (track.clientWidth - activeBtn.offsetWidth) / 2;
+        const clamped = Math.max(0, Math.min(maxScroll, target));
+        safeScrollTo(track, clamped, smooth);
+      }
+      updateScrollButtons();
+      return;
+    }
     const stride = pillWidth + pillGap;
     const activeIdx = getActiveIndex();
     let startIdx: number;
@@ -872,6 +891,15 @@ export function createPillTrack(opts: {
   };
 
   const scrollByDirection = (direction: -1 | 1) => {
+    if (autoWidth) {
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      const stepPx = Math.max(120, Math.round(track.clientWidth * 0.7));
+      let targetLeft = track.scrollLeft + stepPx * direction;
+      if (targetLeft <= 24) targetLeft = 0;
+      else if (targetLeft >= maxScroll - 24) targetLeft = maxScroll;
+      safeScrollTo(track, targetLeft, true);
+      return;
+    }
     const stride = pillWidth + pillGap;
     const visiblePills = opts.fixedVisibleCount
       ? track.clientWidth >= 180
@@ -960,36 +988,63 @@ export function createPillTrack(opts: {
     signal: opts.signal,
   });
 
+  const syncTrackLayout = (smooth: boolean) => {
+    if (autoWidth) {
+      updateVisualState(false);
+    }
+    centerTrack(smooth);
+  };
+
+  let lastRootWidth = root.clientWidth;
   let lastTrackWidth = track.clientWidth;
   if (typeof ResizeObserver !== "undefined") {
     const ro = new ResizeObserver(() => {
-      if (track.clientWidth !== lastTrackWidth) {
+      if (
+        root.clientWidth !== lastRootWidth ||
+        track.clientWidth !== lastTrackWidth
+      ) {
+        lastRootWidth = root.clientWidth;
         lastTrackWidth = track.clientWidth;
-        centerTrack(false);
+        syncTrackLayout(false);
       }
     });
+    ro.observe(root);
     ro.observe(track);
     opts.signal.addEventListener("abort", () => ro.disconnect(), { once: true });
   } else {
-    window.addEventListener("resize", () => centerTrack(false), {
+    window.addEventListener("resize", () => syncTrackLayout(false), {
       signal: opts.signal,
     });
   }
 
-  updateVisualState();
-  requestAnimationFrame(() => centerTrack(false));
+  updateVisualState(false);
+  requestAnimationFrame(() => syncTrackLayout(false));
+  if (typeof document !== "undefined" && (document as any).fonts?.ready) {
+    (document as any).fonts.ready
+      .then(() => {
+        if (!opts.signal.aborted && autoWidth) {
+          syncTrackLayout(false);
+        }
+      })
+      .catch(() => {});
+  }
 
   return {
     root,
     setActive(id: string, smooth = true) {
       activeId = id;
-      updateVisualState();
+      updateVisualState(smooth);
       centerTrack(smooth);
     },
-    setPillWidth(width: number, smooth = false) {
-      if (pillWidth === width) return;
+    setPillWidth(width: number, smooth = false, nextAutoWidth?: boolean) {
+      const resolvedAuto =
+        nextAutoWidth !== undefined ? nextAutoWidth : autoWidth;
+      const modeChanged = resolvedAuto !== autoWidth;
+      if (!modeChanged && !resolvedAuto && pillWidth === width) return;
+      autoWidth = resolvedAuto;
       pillWidth = width;
-      updateVisualState();
+      track.classList.toggle("pill-track--auto", autoWidth);
+      updateVisualState(false);
       centerTrack(smooth);
     },
     scrollByDirection,

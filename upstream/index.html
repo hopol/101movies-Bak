@@ -23,7 +23,6 @@
             }
           }
         } catch (e) {}
-        if (typeof window.fetch !== "function") return;
         window.__onBundleError = function () {
           try {
             var k = "__app_asset_reload_ts";
@@ -36,6 +35,7 @@
             );
           } catch (e) {}
         };
+        if (typeof window.fetch !== "function") return;
         var host = window.location.hostname;
         if (host === "localhost" || host === "127.0.0.1") return;
         try {
@@ -62,7 +62,9 @@
         function kick(u) {
           if (hasFreshCache(u)) return;
           try {
-            ef[u] = window.fetch(withApiToken(u));
+            var req = window.fetch(withApiToken(u));
+            req.catch(function () {});
+            ef[u] = req;
           } catch (e) {}
         }
         function ss(k) {
@@ -72,11 +74,20 @@
             return null;
           }
         }
+        function ls(k) {
+          try {
+            return window.localStorage ? window.localStorage.getItem(k) : null;
+          } catch (e) {
+            return null;
+          }
+        }
         function normCat(c) {
           if (!c || c === "all") return "all";
           var g = String(c).toLowerCase().trim();
           var m = {
             hk: "hk",
+            jp: "jp",
+            kr: "kr",
             "28": "action",
             "10759": "action",
             action: "action",
@@ -151,8 +162,8 @@
         }
         var p = window.location.pathname || "/";
         if (p === "/" || p === "") {
-          var t = ss("trending_media_type") === "tv" ? "tv" : "movie";
-          var cat = normCat(ss("home_category") || ss(t === "tv" ? "home_tv_category" : "home_movie_category")) || "all";
+          var t = (ls("trending_media_type") || ss("trending_media_type")) === "tv" ? "tv" : "movie";
+          var cat = normCat(ls("home_category") || ss("home_category") || ss(t === "tv" ? "home_tv_category" : "home_movie_category")) || "all";
           var r = resolveGenre(t, cat);
           var q = r && r !== "all" ? "?genre=" + encodeURIComponent(r) + "&v=8" : "?v=8";
           kick("/api/tmdb/trending/" + t + q);

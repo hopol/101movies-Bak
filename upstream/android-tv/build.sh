@@ -39,10 +39,16 @@ mkdir -p "$GEN_DIR" "$CLASSES_DIR" "$DEX_DIR"
 "$AAPT2" compile --dir "$RES_DIR" -o "$RES_ZIP"
 "$AAPT2" link -I "$ANDROID_JAR" --manifest "$MANIFEST" --java "$GEN_DIR" -o "$UNALIGNED_APK" "$RES_ZIP"
 
-mapfile -t JAVA_FILES < <(find "$GEN_DIR" "$SRC_DIR" -name '*.java' | sort)
+JAVA_FILES=()
+while IFS= read -r f; do
+  JAVA_FILES+=("$f")
+done < <(find "$GEN_DIR" "$SRC_DIR" -name '*.java' | sort)
 javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$CLASSES_DIR" "${JAVA_FILES[@]}"
 
-mapfile -t CLASS_FILES < <(find "$CLASSES_DIR" -name '*.class' | sort)
+CLASS_FILES=()
+while IFS= read -r f; do
+  CLASS_FILES+=("$f")
+done < <(find "$CLASSES_DIR" -name '*.class' | sort)
 "$D8" --release --min-api 21 --lib "$ANDROID_JAR" --output "$DEX_DIR" "${CLASS_FILES[@]}"
 
 (
@@ -74,11 +80,13 @@ if [[ -z "$KEYSTORE_PATH" || ! -f "$KEYSTORE_PATH" || -z "$KEY_ALIAS" || -z "$KE
 fi
 
 FINAL_APK="$BUILD_DIR/101movies-tv.apk"
+export ANDROID_KEYSTORE_PASS="$KEYSTORE_PASS"
+export ANDROID_KEY_PASS="$KEY_PASS"
 "$APKSIGNER" sign \
   --ks "$KEYSTORE_PATH" \
   --ks-key-alias "$KEY_ALIAS" \
-  --ks-pass "pass:$KEYSTORE_PASS" \
-  --key-pass "pass:$KEY_PASS" \
+  --ks-pass "env:ANDROID_KEYSTORE_PASS" \
+  --key-pass "env:ANDROID_KEY_PASS" \
   --out "$FINAL_APK" \
   "$ALIGNED_APK"
 

@@ -31,7 +31,7 @@ export const onRequestGet: PagesFunction<SyncEnv> = async (context) => {
     return Response.json(
       {
         ok: false,
-        error: err?.message || "Failed to load sync state",
+        error: "Failed to load sync state",
         ...(status === 503 || status === 429 ? { syncUnavailable: true } : {}),
       },
       { status, headers: { "Cache-Control": "no-store" } }
@@ -66,7 +66,7 @@ export const onRequestPost: PagesFunction<SyncEnv> = async (context) => {
     return Response.json(
       {
         ok: false,
-        error: err?.message || "Failed to update sync state",
+        error: "Failed to update sync state",
         ...(status === 503 || status === 429 ? { syncUnavailable: true } : {}),
       },
       { status, headers: { "Cache-Control": "no-store" } }

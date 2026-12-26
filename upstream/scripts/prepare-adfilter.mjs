@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function loadChunkedGzipSecret(prefix, fallbackB64Env) {
   const chunks = [];
@@ -9,6 +12,13 @@ function loadChunkedGzipSecret(prefix, fallbackB64Env) {
     if (typeof val === "string" && val.trim().length > 0) {
       chunks.push(val.trim());
     } else {
+      if (i === 1) {
+        const hasLater = Array.from({ length: 8 }, (_, idx) => process.env[`${prefix}_${idx + 2}`])
+          .some((v) => typeof v === "string" && v.trim().length > 0);
+        if (hasLater) {
+          throw new Error(`Missing ${prefix}_1 while later chunk env var is set`);
+        }
+      }
       break;
     }
   }
@@ -60,7 +70,7 @@ for (const overlay of overlays) {
       `Invalid private ${overlay.name} payload: missing "${overlay.marker}"`
     );
   }
-  const targetPath = path.resolve(process.cwd(), overlay.targetRel);
+  const targetPath = path.resolve(repoRoot, overlay.targetRel);
   fs.writeFileSync(targetPath, source, "utf8");
   console.log(`[overlay] Applied private ${overlay.name} overlay`);
 }

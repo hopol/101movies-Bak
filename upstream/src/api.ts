@@ -724,7 +724,11 @@ async function fetchJsonWithLocalFallback<T>(
       res = await fetchPrimaryWithTimeout(path, signal, effectivePrimaryTimeout);
     } else {
       const earlyRes = !isLocalhost() ? await consumeEarlyFetch(path, signal) : null;
-      res = earlyRes || (await fetch(appendApiToken(path), { signal }));
+      res =
+        earlyRes ||
+        (signal
+          ? await fetchWithAbortRace(appendApiToken(path), undefined, signal)
+          : await fetch(appendApiToken(path)));
     }
   } catch (err: any) {
     const isTimeoutErr =
@@ -1166,19 +1170,27 @@ export const api = {
       [rankingsCache, null],
       [searchCache, null],
     ];
-    for (const [pool, fixedType] of pools) {
-      for (const [poolKey, list] of pool.entries()) {
-        for (const item of list) {
+    let found: MediaItem | undefined;
+    for (let p = 0; p < pools.length && !found; p++) {
+      const pool = pools[p][0];
+      const fixedType = pools[p][1];
+      pool.forEach((list, poolKey) => {
+        if (found) return;
+        for (let i = 0; i < list.length; i++) {
+          const item = list[i];
           if (String(item.id) !== id) continue;
           const inferredType =
             item.media_type ||
             fixedType ||
             (poolKey.startsWith("tv_") ? "tv" : item.title ? "movie" : "tv");
-          if (inferredType === type) return item;
+          if (inferredType === type) {
+            found = item;
+            return;
+          }
         }
-      }
+      });
     }
-    return undefined;
+    return found;
   },
   getCachedVodStreams(
     type: "movie" | "tv",
@@ -1300,6 +1312,9 @@ export const api = {
     }
 
     const controller = new AbortController();
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException("Aborted", "AbortError"));
+    }
     const promise = fetchJsonWithLocalFallback<MediaDetails>(
       apiPath,
       (d) => Boolean(d && (d.id || d.title || d.name)),
@@ -1317,6 +1332,7 @@ export const api = {
           detailsInflight.delete(key);
         }
       });
+    promise.catch(() => {});
 
     const entry: InflightEntry<MediaDetails> = { promise, controller, refs: 0 };
     detailsInflight.set(key, entry);
@@ -1368,13 +1384,13 @@ export const api = {
         disabledIds
       );
       if (cached) return cached;
-    }
 
-    const existing = vodResolveInflight.get(key);
-    if (existing) {
-      return awaitEntryWithSignal(existing, signal, () =>
-        vodResolveInflight.delete(key)
-      );
+      const existing = vodResolveInflight.get(key);
+      if (existing) {
+        return awaitEntryWithSignal(existing, signal, () =>
+          vodResolveInflight.delete(key)
+        );
+      }
     }
 
     const baseQueryParts = [
@@ -1392,9 +1408,34 @@ export const api = {
     const apiPath = bypassCache
       ? `${persistPath}&_r=${Date.now()}`
       : persistPath;
-    const controller = new AbortController();
     const hasCustomKeyword = Boolean(customKeyword && customKeyword.trim());
     const canPersistVod = !hasCustomKeyword && disabledIds.length === 0;
+
+    if (bypassCache) {
+      const data = await fetchJsonWithLocalFallback<VodResolveResponse>(
+        apiPath,
+        (d) => Array.isArray(d?.sources) && d.sources.length > 0,
+        signal,
+        !hasCustomKeyword
+      );
+      if (data && Array.isArray(data.sources) && data.sources.length > 0) {
+        setBoundedCache(vodResolveCache, key, data, 80);
+        if (canPersistVod) {
+          writePersistentCache(
+            "local",
+            persistPath,
+            data,
+            data.isOngoing ? ONGOING_VOD_RESOLVE_TTL_MS : VOD_RESOLVE_TTL_MS
+          );
+        }
+      }
+      return data;
+    }
+
+    const controller = new AbortController();
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException("Aborted", "AbortError"));
+    }
     const promise = fetchJsonWithLocalFallback<VodResolveResponse>(
       apiPath,
       (d) => Array.isArray(d?.sources) && d.sources.length > 0,
@@ -1420,6 +1461,7 @@ export const api = {
           vodResolveInflight.delete(key);
         }
       });
+    promise.catch(() => {});
 
     const entry: InflightEntry<VodResolveResponse> = {
       promise,
@@ -1489,18 +1531,19 @@ export const api = {
     },
     signal?: AbortSignal
   ): Promise<DanmakuResponse> {
-    const queryParts = [
-      `type=${encodeURIComponent(params.type)}`,
-      `title=${encodeURIComponent(params.title)}`,
-    ];
-    if (params.id !== undefined && String(params.id).trim() !== "") {
-      queryParts.push(`id=${encodeURIComponent(String(params.id).trim())}`);
-    }
-    if (params.enTitle) {
-      queryParts.push(`enTitle=${encodeURIComponent(params.enTitle)}`);
-    }
-    if (params.year) {
-      queryParts.push(`year=${encodeURIComponent(params.year)}`);
+    const rawId = params.id !== undefined ? String(params.id).trim() : "";
+    const numericId = /^\d+$/.test(rawId) ? rawId : "";
+    const queryParts = [`type=${encodeURIComponent(params.type)}`];
+    if (numericId) {
+      queryParts.push(`id=${encodeURIComponent(numericId)}`);
+    } else {
+      queryParts.push(`title=${encodeURIComponent(params.title)}`);
+      if (params.enTitle) {
+        queryParts.push(`enTitle=${encodeURIComponent(params.enTitle)}`);
+      }
+      if (params.year) {
+        queryParts.push(`year=${encodeURIComponent(params.year)}`);
+      }
     }
     if (params.type === "tv") {
       if (params.season && params.season > 0) {

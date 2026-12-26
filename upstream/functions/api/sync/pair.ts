@@ -32,7 +32,7 @@ export const onRequestPost: PagesFunction<SyncEnv> = async (context) => {
     return Response.json(
       {
         ok: false,
-        error: err?.message || "Failed to pair device",
+        error: "Failed to pair device",
         ...(status === 503 || status === 429 ? { syncUnavailable: true } : {}),
       },
       { status, headers: { "Cache-Control": "no-store" } }

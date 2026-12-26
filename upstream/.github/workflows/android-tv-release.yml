@@ -28,14 +28,14 @@ jobs:
           if [ ! -x "$SDKMANAGER" ] && [ -x "$ANDROID_HOME/tools/bin/sdkmanager" ]; then
             SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"
           fi
-          yes | "$SDKMANAGER" "build-tools;35.0.1" "platforms;android-35" >/dev/null || true
+          { yes || true; } | "$SDKMANAGER" "build-tools;35.0.1" "platforms;android-35" >/dev/null
 
       - name: Decode release keystore
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_B64" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "${RUNNER_TEMP}/release.jks"
             echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
           fi
 
@@ -44,6 +44,7 @@ jobs:
           ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/tv-v') && '1' || '0' }}
         run: |
           chmod +x android-tv/build.sh
           bash android-tv/build.sh
@@ -59,6 +60,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/tv-v')
         uses: softprops/action-gh-release@v2
         with:
+          make_latest: "false"
           name: "101Movies Android TV ${{ github.ref_name }}"
           files: android-tv/build/101movies-tv.apk
           body: |

@@ -4,6 +4,7 @@ import {
   getBackupVodProxyUrl,
   isBackupApiActive,
 } from "../api";
+import { onLangChange, t } from "../i18n";
 import { stripM3u8Ads } from "../m3u8Filter";
 import type { DanmakuTuple } from "../types";
 import {
@@ -405,11 +406,29 @@ export interface HlsPlayerOptions {
   onQualityDetected?: (quality: string) => void;
   hasNextEpisode?: () => boolean;
   onNextEpisode?: () => void;
+  isGuestLocked?: () => boolean;
+  getDisplayPlaybackRate?: () => number;
+  initialPaused?: boolean;
+  isProgrammaticSeek?: () => boolean;
+  onAutoplayBlocked?: (needsManualPlay: boolean) => void;
+  onUserVolumeInteraction?: () => void;
+  isWatchPartyActive?: () => boolean;
+  onSendReaction?: (id: number) => void;
 }
 
 export interface HlsPlayerController {
   destroy: () => void;
   getVideoElement: () => HTMLVideoElement;
+  getEffectivePlaybackTime: () => number;
+  setAutoplayMutedGuard: (active: boolean) => void;
+  clearAutoplayMutedAndUnmute: () => void;
+  setGuestAutoplayBanner: (
+    mode: "none" | "unmute" | "sync-unmute",
+    onClick?: () => void
+  ) => void;
+  setSyncHoldBanner: (active: boolean) => void;
+  spawnReaction: (id: number) => void;
+  exitFullscreenIfActive: () => void;
   toggleUpscale: () => void;
   setUpscaleAnimation: (isAnimation: boolean) => void;
   setDanmakuEnabled: (enabled: boolean) => void;
@@ -426,7 +445,7 @@ export function createHlsPlayer(
 
   const video = document.createElement("video");
   video.controls = false;
-  video.autoplay = true;
+  video.autoplay = !options.initialPaused;
   video.playsInline = true;
   video.setAttribute("playsinline", "");
   video.setAttribute("webkit-playsinline", "");
@@ -467,6 +486,12 @@ export function createHlsPlayer(
   let playbackGen = 0;
   let pendingSeek = options.initialTime ?? 0;
   let initialSeekApplied = false;
+  let autoplayMutedGuard = false;
+  let guestAutoplayBannerEl: HTMLButtonElement | null = null;
+  let guestAutoplayBannerMode: "none" | "unmute" | "sync-unmute" = "none";
+  let syncHoldBannerEl: HTMLDivElement | null = null;
+  let reactLayerEl: HTMLDivElement | null = null;
+  let reactNextLane = 0;
   let playbackEstablished = false;
   let watchedProgressSec = 0;
   let lastTrackedTime = -1;
@@ -497,6 +522,23 @@ export function createHlsPlayer(
   let triedBackupProxy = false;
   let triedDirectNative = false;
 
+  const getDistinctBackupManifestUrl = (): string | null => {
+    if (isBackupApiActive()) return null;
+    const backupUrl = getBackupVodProxyUrl(
+      normalizedSrc,
+      "manifest",
+      options.proxyAuth
+    );
+    if (!backupUrl) return null;
+    if (typeof window !== "undefined" && window.location?.origin) {
+      const origin = window.location.origin.replace(/\/+$/, "");
+      if (origin && backupUrl.indexOf(`${origin}/`) === 0) {
+        return null;
+      }
+    }
+    return backupUrl;
+  };
+
   const getEffectiveSrc = () => {
     if (useBackupProxy) {
       const backupUrl = getBackupVodProxyUrl(
@@ -525,6 +567,11 @@ export function createHlsPlayer(
     null;
 
   isContainerFullscreen = getFullscreenElement() === container;
+
+  const syncFullscreenClass = () => {
+    container.classList.toggle("is-fullscreen", isContainerFullscreen);
+  };
+  syncFullscreenClass();
 
   const exitCurrentFullscreen = () => {
     if (document.exitFullscreen) {
@@ -597,6 +644,7 @@ export function createHlsPlayer(
     if (fsEl) {
       exitingAllFullscreen = true;
       isContainerFullscreen = false;
+      syncFullscreenClass();
       exitCurrentFullscreen();
       controls?.syncState();
       return;
@@ -778,6 +826,7 @@ export function createHlsPlayer(
     video,
     getHls: () => hls,
     isInitialSeekPending: () => pendingSeek > 0 && !initialSeekApplied,
+    isDisabled: options.isGuestLocked,
   });
 
   surround = createSurroundUpmixer({
@@ -822,7 +871,13 @@ export function createHlsPlayer(
     onSeekPreviewCancel: () => {
       seekPreview?.cancel();
     },
+    isGuestLocked: options.isGuestLocked,
+    getDisplayPlaybackRate: options.getDisplayPlaybackRate,
+    isWatchPartyActive: options.isWatchPartyActive,
+    onSendReaction: options.onSendReaction,
   });
+
+  let initialPausedPending = Boolean(options.initialPaused);
 
   const applyInitialSeekAndPlay = () => {
     if (destroyed) return;
@@ -834,7 +889,35 @@ export function createHlsPlayer(
         } catch {}
       }
     }
-    video.play().catch(() => {});
+    if (initialPausedPending) {
+      initialPausedPending = false;
+      try {
+        video.pause();
+      } catch {}
+      return;
+    }
+    const p = video.play();
+    if (p && typeof p.catch === "function") {
+      p.catch((err: any) => {
+        if (destroyed || String(err?.name || "") === "AbortError") return;
+        if (options.isGuestLocked?.()) {
+          autoplayMutedGuard = true;
+          try {
+            video.muted = true;
+          } catch {}
+          const mp = video.play();
+          if (mp && typeof mp.then === "function") {
+            mp.then(() => {
+              if (!destroyed) options.onAutoplayBlocked?.(false);
+            }).catch(() => {
+              if (!destroyed) options.onAutoplayBlocked?.(true);
+            });
+          } else {
+            options.onAutoplayBlocked?.(false);
+          }
+        }
+      });
+    }
   };
 
   const checkResolution = (w: number, h: number) => {
@@ -852,19 +935,50 @@ export function createHlsPlayer(
 
   video.addEventListener("loadedmetadata", handleVideoDims, { signal });
   video.addEventListener("resize", handleVideoDims, { signal });
+  onLangChange(() => {
+    if (destroyed) return;
+    if (guestAutoplayBannerEl && guestAutoplayBannerMode !== "none") {
+      const inner = guestAutoplayBannerEl.firstElementChild as HTMLElement | null;
+      if (inner) {
+        inner.textContent =
+          guestAutoplayBannerMode === "sync-unmute"
+            ? t("wp.clickToSyncUnmute")
+            : t("wp.clickToUnmute");
+      }
+    }
+    if (syncHoldBannerEl) {
+      const txt = syncHoldBannerEl.querySelector(".wp-sync-text");
+      if (txt) txt.textContent = t("wp.syncing");
+    }
+  }, signal);
   video.addEventListener(
     "volumechange",
     () => {
       if (!destroyed) {
+        if (autoplayMutedGuard) {
+          if (!video.muted) {
+            autoplayMutedGuard = false;
+            options.onUserVolumeInteraction?.();
+            saveVolumeState(video.volume, video.muted);
+          }
+          return;
+        }
         saveVolumeState(video.volume, video.muted);
       }
     },
     { signal }
   );
   video.addEventListener(
+    "play",
+    () => {
+      initialPausedPending = false;
+    },
+    { signal }
+  );
+  video.addEventListener(
     "seeked",
     () => {
-      if (initialSeekApplied && pendingSeek > 0 && video.currentTime > 0) {
+      if (initialSeekApplied && pendingSeek > 0) {
         pendingSeek = 0;
       }
     },
@@ -878,7 +992,9 @@ export function createHlsPlayer(
         if (
           initialSeekApplied &&
           pendingSeek > 0 &&
-          Math.abs(video.currentTime - pendingSeek) <= 5
+          (Math.abs(video.currentTime - pendingSeek) <= 5 ||
+            watchedProgressSec >= 2 ||
+            (video.readyState >= 3 && video.currentTime > pendingSeek + 5))
         ) {
           pendingSeek = 0;
         }
@@ -975,34 +1091,40 @@ export function createHlsPlayer(
         return;
       }
       const currentPlayingSrc = video.currentSrc || video.src || "";
+      const isNativeHlsCapable =
+        !isMp4 &&
+        !alreadyProxied &&
+        !isHttpOnHttps &&
+        Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+      const backupManifestUrl = isNativeHlsCapable
+        ? getDistinctBackupManifestUrl()
+        : null;
+      // iOS native HLS fallback order (primary proxy -> backup filtered proxy -> direct unfiltered last resort)
+      // runs intentionally even when sources.length > 1: keeps ad-stripping active when Account A hits CDN IP
+      // blocks or transient 5xx while Account B succeeds, reserving unfiltered direct HLS strictly as last resort.
       if (
-        !triedDirectNative &&
-        !useDirectNativeHls &&
-        !isMp4 &&
-        !alreadyProxied &&
-        !isHttpOnHttps &&
-        video.canPlayType("application/vnd.apple.mpegurl") &&
-        currentPlayingSrc.includes("/api/vod/proxy")
-      ) {
-        triedDirectNative = true;
-        pendingSeek = video.currentTime || pendingSeek;
-        useDirectNativeHls = true;
-        useManifestProxy = false;
-        useBackupManifest = false;
-        void startPlayback(playbackEstablished);
-      } else if (
+        isNativeHlsCapable &&
         !triedBackupManifest &&
-        !isBackupApiActive() &&
-        !isHttpOnHttps &&
-        !isMp4 &&
-        !alreadyProxied &&
-        video.canPlayType("application/vnd.apple.mpegurl") &&
-        getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
+        !useBackupManifest &&
+        backupManifestUrl &&
+        currentPlayingSrc.indexOf("/api/vod/proxy") !== -1
       ) {
         triedBackupManifest = true;
         pendingSeek = video.currentTime || pendingSeek;
         useBackupManifest = true;
         useDirectNativeHls = false;
+        useManifestProxy = false;
+        void startPlayback(playbackEstablished);
+      } else if (
+        isNativeHlsCapable &&
+        !triedDirectNative &&
+        !useDirectNativeHls &&
+        currentPlayingSrc.indexOf("/api/vod/proxy") !== -1
+      ) {
+        triedDirectNative = true;
+        pendingSeek = video.currentTime || pendingSeek;
+        useDirectNativeHls = true;
+        useBackupManifest = false;
         useManifestProxy = false;
         void startPlayback(playbackEstablished);
       } else {
@@ -1176,7 +1298,7 @@ export function createHlsPlayer(
           pendingSeek = video.currentTime || pendingSeek;
           destroyHlsInstance();
           useManifestProxy = true;
-          void startPlayback();
+          void startPlayback(true);
         } else if (
           data.type === Hls.ErrorTypes.NETWORK_ERROR &&
           (data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
@@ -1184,14 +1306,13 @@ export function createHlsPlayer(
           (useManifestProxy || useHttpManifestProxy || effectiveSrc.includes("/api/vod/proxy")) &&
           !useBackupProxy &&
           !triedBackupProxy &&
-          !isBackupApiActive() &&
-          getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
+          Boolean(getDistinctBackupManifestUrl())
         ) {
           pendingSeek = video.currentTime || pendingSeek;
           destroyHlsInstance();
           triedBackupProxy = true;
           useBackupProxy = true;
-          void startPlayback();
+          void startPlayback(true);
         } else if (
           playbackEstablished &&
           data.type === Hls.ErrorTypes.NETWORK_ERROR &&
@@ -1240,7 +1361,7 @@ export function createHlsPlayer(
       }
       surround?.onPlaybackSourceChanged();
       const backupManifestUrl = useBackupManifest
-        ? getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
+        ? getDistinctBackupManifestUrl()
         : null;
       if (useDirectNativeHls) {
         triedDirectNative = true;
@@ -1322,7 +1443,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "seeked",
     () => {
-      if (!destroyed && video.currentTime > 0) {
+      if (!destroyed && video.currentTime > 0 && !options.isProgrammaticSeek?.()) {
         options.onPersistProgress?.(video.currentTime, video.duration || 0);
       }
     },
@@ -1364,6 +1485,7 @@ export function createHlsPlayer(
       isContainerFullscreen = false;
       exitCurrentFullscreen();
     }
+    syncFullscreenClass();
     controls?.resetPointerState();
     controls?.syncState();
     controls?.showControls(true);
@@ -1418,16 +1540,31 @@ export function createHlsPlayer(
       }
 
       const keyCode = e.keyCode || (e as any).which || 0;
-      if (e.code === "Space" || e.code === "MediaPlayPause" || keyCode === 10252) {
+      const guestLocked = Boolean(options.isGuestLocked?.());
+      if (
+        isFullscreenActive &&
+        !inPlayerControls &&
+        (e.code === "Enter" || e.key === "Enter" || keyCode === 13)
+      ) {
+        if (!guestLocked) {
+          e.preventDefault();
+          if (video.paused) video.play().catch(() => {});
+          else video.pause();
+        }
+        controls?.showControls(true);
+      } else if (e.code === "Space" || e.code === "MediaPlayPause" || keyCode === 10252) {
+        if (guestLocked) return;
         e.preventDefault();
         if (video.paused) video.play().catch(() => {});
         else video.pause();
         controls?.showControls(true);
       } else if (e.code === "MediaPlay" || keyCode === 415) {
+        if (guestLocked) return;
         e.preventDefault();
         video.play().catch(() => {});
         controls?.showControls(true);
       } else if (e.code === "MediaPause" || keyCode === 19) {
+        if (guestLocked) return;
         e.preventDefault();
         video.pause();
         controls?.showControls(true);
@@ -1436,6 +1573,7 @@ export function createHlsPlayer(
         e.code === "MediaFastForward" ||
         keyCode === 417
       ) {
+        if (guestLocked) return;
         e.preventDefault();
         const dur =
           Number.isFinite(video.duration) && video.duration > 0
@@ -1449,6 +1587,7 @@ export function createHlsPlayer(
         e.code === "MediaRewind" ||
         keyCode === 412
       ) {
+        if (guestLocked) return;
         e.preventDefault();
         video.currentTime = Math.max(0, video.currentTime - 10);
         controls?.syncState();
@@ -1475,6 +1614,15 @@ export function createHlsPlayer(
           controls?.syncState();
           controls?.showControls(true);
         }
+      } else if (
+        options.isWatchPartyActive?.() &&
+        options.onSendReaction &&
+        e.key >= "1" &&
+        e.key <= "6" &&
+        !document.querySelector(".modal-backdrop, .wp-popover:not([hidden])")
+      ) {
+        e.preventDefault();
+        options.onSendReaction(Number(e.key));
       }
     },
     { signal }
@@ -1484,6 +1632,140 @@ export function createHlsPlayer(
 
   return {
     getVideoElement: () => video,
+    getEffectivePlaybackTime() {
+      if (
+        pendingSeek > 0 &&
+        (!initialSeekApplied || Math.abs((video.currentTime || 0) - pendingSeek) > 5)
+      ) {
+        return pendingSeek;
+      }
+      return video.currentTime || 0;
+    },
+    setAutoplayMutedGuard(active: boolean) {
+      autoplayMutedGuard = active;
+    },
+    clearAutoplayMutedAndUnmute() {
+      autoplayMutedGuard = false;
+      try {
+        if (video.volume === 0) {
+          video.volume = savedVolumeState.volume && savedVolumeState.volume > 0 ? savedVolumeState.volume : 1;
+        }
+        video.muted = false;
+      } catch {}
+      controls?.syncState();
+    },
+    setGuestAutoplayBanner(mode, onClick) {
+      if (destroyed) return;
+      guestAutoplayBannerMode = mode;
+      if (mode === "none") {
+        if (guestAutoplayBannerEl) {
+          guestAutoplayBannerEl.remove();
+          guestAutoplayBannerEl = null;
+        }
+        return;
+      }
+      if (!guestAutoplayBannerEl) {
+        guestAutoplayBannerEl = document.createElement("button");
+        guestAutoplayBannerEl.type = "button";
+        guestAutoplayBannerEl.className = "wp-unmute-pill";
+        const inner = document.createElement("span");
+        inner.className = "wp-action-btn-inner";
+        guestAutoplayBannerEl.appendChild(inner);
+        guestAutoplayBannerEl.addEventListener("pointerdown", (e) => e.stopPropagation(), { signal });
+        guestAutoplayBannerEl.addEventListener("mousedown", (e) => e.stopPropagation(), { signal });
+        guestAutoplayBannerEl.addEventListener("dblclick", (e) => e.stopPropagation(), { signal });
+        container.appendChild(guestAutoplayBannerEl);
+      }
+      const btn = guestAutoplayBannerEl;
+      const inner = btn.firstElementChild as HTMLElement | null;
+      if (inner) {
+        inner.textContent =
+          mode === "sync-unmute" ? t("wp.clickToSyncUnmute") : t("wp.clickToUnmute");
+      }
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        onClick?.();
+      };
+      btn.dataset.wpBannerMode = mode;
+    },
+    setSyncHoldBanner(active: boolean) {
+      if (destroyed) return;
+      if (!active) {
+        if (syncHoldBannerEl) {
+          syncHoldBannerEl.remove();
+          syncHoldBannerEl = null;
+        }
+        return;
+      }
+      if (!syncHoldBannerEl) {
+        syncHoldBannerEl = document.createElement("div");
+        syncHoldBannerEl.className = "wp-sync-pill";
+        syncHoldBannerEl.setAttribute("role", "status");
+        const dot = document.createElement("span");
+        dot.className = "wp-sync-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const txt = document.createElement("span");
+        txt.className = "wp-sync-text";
+        txt.textContent = t("wp.syncing");
+        syncHoldBannerEl.append(dot, txt);
+        container.appendChild(syncHoldBannerEl);
+      }
+    },
+    spawnReaction(id: number) {
+      if (destroyed) return;
+      const EMOJIS = ["😂", "🔥", "😮", "😢", "😡", "💩"];
+      const emoji = EMOJIS[id - 1];
+      if (!emoji) return;
+      if (!reactLayerEl) {
+        reactLayerEl = document.createElement("div");
+        reactLayerEl.className = "wp-react-layer";
+        reactLayerEl.setAttribute("aria-hidden", "true");
+        container.appendChild(reactLayerEl);
+      }
+      // Cap simultaneous floating reactions to prevent DOM buildup under rapid bursts
+      while (reactLayerEl.childElementCount >= 40) {
+        const oldest = reactLayerEl.firstElementChild as
+          | (HTMLElement & { __wpCleanup?: () => void })
+          | null;
+        if (oldest?.__wpCleanup) {
+          oldest.__wpCleanup();
+        } else {
+          oldest?.remove();
+        }
+      }
+      const el = document.createElement("span") as HTMLSpanElement & {
+        __wpCleanup?: () => void;
+      };
+      el.className = "wp-react-float";
+      el.textContent = emoji;
+      const lane = reactNextLane % 6;
+      reactNextLane++;
+      el.style.top = `${6 + lane * 6.5}%`;
+      let cleaned = false;
+      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        if (fallbackTimer !== null) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        signal.removeEventListener("abort", cleanup);
+        el.removeEventListener("animationend", cleanup);
+        el.__wpCleanup = undefined;
+        el.remove();
+      };
+      el.__wpCleanup = cleanup;
+      el.addEventListener("animationend", cleanup, { once: true });
+      fallbackTimer = setTimeout(cleanup, 5800);
+      signal.addEventListener("abort", cleanup, { once: true });
+      reactLayerEl.appendChild(el);
+    },
+    exitFullscreenIfActive() {
+      if (getFullscreenElement()) {
+        exitCurrentFullscreen();
+      }
+    },
     toggleUpscale,
     setUpscaleAnimation(isAnimation: boolean) {
       if (destroyed) return;
@@ -1510,9 +1792,22 @@ export function createHlsPlayer(
       isUpscaleMode = false;
       resumeUpscaleAfterPip = false;
       isContainerFullscreen = false;
+      container.classList.remove("is-fullscreen");
       ac.abort();
       controls?.destroy();
       controls = null;
+      if (guestAutoplayBannerEl) {
+        guestAutoplayBannerEl.remove();
+        guestAutoplayBannerEl = null;
+      }
+      if (syncHoldBannerEl) {
+        syncHoldBannerEl.remove();
+        syncHoldBannerEl = null;
+      }
+      if (reactLayerEl) {
+        reactLayerEl.remove();
+        reactLayerEl = null;
+      }
       danmaku?.destroy();
       danmaku = null;
       seekPreview?.destroy();

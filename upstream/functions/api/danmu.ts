@@ -69,7 +69,9 @@ export const onRequestGet: PagesFunction = async (context) => {
   if (cached && cached.isFresh) {
     return jsonPayloadResponse(
       cached.payload,
-      cached.commentCount > 0 ? HIT_CACHE_CONTROL : EMPTY_CACHE_CONTROL,
+      cached.commentCount >= DANMU_SPARSE_THRESHOLD
+        ? HIT_CACHE_CONTROL
+        : EMPTY_CACHE_CONTROL,
       "D1-HIT"
     );
   }
@@ -175,7 +177,9 @@ export const onRequestGet: PagesFunction = async (context) => {
 
     return jsonPayloadResponse(
       payload,
-      data.comments.length > 0 ? HIT_CACHE_CONTROL : EMPTY_CACHE_CONTROL,
+      data.comments.length >= DANMU_SPARSE_THRESHOLD
+        ? HIT_CACHE_CONTROL
+        : EMPTY_CACHE_CONTROL,
       "MISS"
     );
   } catch (err) {

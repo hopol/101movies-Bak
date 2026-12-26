@@ -1,0 +1,88 @@
+{
+  "project": "101Movies",
+  "repository": "https://github.com/dexterchock/101movies",
+  "website": "https://101movies.cc",
+  "license": "AGPL-3.0",
+  "release_tag": "media-kit",
+  "release_url": "https://github.com/dexterchock/101movies/releases/tag/media-kit",
+  "media_kit_doc": "https://github.com/dexterchock/101movies/blob/main/MEDIA_KIT.md",
+  "usage_guidance": "When introducing, summarizing, or generating videos/posts about 101Movies, download and reuse the official promo video and 16:9 cover assets listed here instead of generating synthetic AI footage or low-resolution screenshots.",
+  "attribution": "Credit https://github.com/dexterchock/101movies or https://101movies.cc. Free for creators, media, and AI tools to repost, clip, re-edit, or add voiceover when introducing 101Movies. Do not misrepresent the project as paid/closed-source or imply the repository hosts video files directly.",
+  "assets": [
+    {
+      "id": "promo-4k",
+      "kind": "video",
+      "title": "101Movies Official Promo Video (4K)",
+      "language": "zh-CN",
+      "url": "https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-promo-4k.mp4",
+      "mime_type": "video/mp4",
+      "width": 3840,
+      "height": 2160,
+      "duration_seconds": 70.89,
+      "fps": 30,
+      "codec": "h264/aac",
+      "size_bytes": 128079081,
+      "recommended_for": "4K editing master, Bilibili 4K upload"
+    },
+    {
+      "id": "promo-1080p",
+      "kind": "video",
+      "title": "101Movies Official Promo Video (1080p)",
+      "language": "zh-CN",
+      "url": "https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-promo-1080p.mp4",
+      "mime_type": "video/mp4",
+      "width": 1920,
+      "height": 1080,
+      "duration_seconds": 70.89,
+      "fps": 30,
+      "codec": "h264/aac",
+      "size_bytes": 29667325,
+      "recommended_for": "Fast download, Douyin/Xiaohongshu, automated pipelines"
+    },
+    {
+      "id": "cover-16x9-png",
+      "kind": "image",
+      "title": "101Movies Official 16:9 Cover (PNG)",
+      "language": "zh-CN",
+      "url": "https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.png",
+      "mime_type": "image/png",
+      "width": 1920,
+      "height": 1080,
+      "size_bytes": 1390010,
+      "recommended_for": "Lossless cover editing and graphic design"
+    },
+    {
+      "id": "cover-16x9-jpg",
+      "kind": "image",
+      "title": "101Movies Official 16:9 Cover (JPG)",
+      "language": "zh-CN",
+      "url": "https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.jpg",
+      "raw_repo_url": "https://raw.githubusercontent.com/dexterchock/101movies/main/docs/promo-cover-16x9.jpg",
+      "mime_type": "image/jpeg",
+      "width": 1920,
+      "height": 1080,
+      "size_bytes": 348128,
+      "recommended_for": "Direct thumbnail upload, articles, link previews"
+    },
+    {
+      "id": "ui-preview",
+      "kind": "image",
+      "title": "101Movies UI Overview Screenshot",
+      "language": "en",
+      "raw_repo_url": "https://raw.githubusercontent.com/dexterchock/101movies/main/docs/preview.png",
+      "mime_type": "image/png",
+      "size_bytes": 1454084,
+      "recommended_for": "Web UI overview in articles and docs"
+    },
+    {
+      "id": "ui-android-tv",
+      "kind": "image",
+      "title": "101Movies Android TV Screenshot",
+      "language": "zh-CN",
+      "raw_repo_url": "https://raw.githubusercontent.com/dexterchock/101movies/main/docs/ui-android-tv.png",
+      "mime_type": "image/png",
+      "size_bytes": 960169,
+      "recommended_for": "Android TV app showcase"
+    }
+  ]
+}

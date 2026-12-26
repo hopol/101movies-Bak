@@ -176,6 +176,18 @@ export const onRequest: PagesFunction = async (context) => {
     }
 
     if (isVodProxy && context.request.method === "GET") {
+      const fetchDest = (context.request.headers.get("Sec-Fetch-Dest") || "").toLowerCase();
+      const fetchMode = (context.request.headers.get("Sec-Fetch-Mode") || "").toLowerCase();
+      if (fetchDest === "document" || fetchMode === "navigate") {
+        const navErr = buildForbiddenResponse(
+          url,
+          "document-navigation-forbidden",
+          allowedCorsOrigin
+        );
+        navErr.headers.set("X-Content-Type-Options", "nosniff");
+        navErr.headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+        return navErr;
+      }
       if (signingSecret) {
         const sigCheck = await verifyVodProxySignatureDetailed(
           url,
@@ -183,10 +195,14 @@ export const onRequest: PagesFunction = async (context) => {
           true
         );
         if (!sigCheck.ok) {
-          return buildForbiddenResponse(url, sigCheck.reason || "sig-invalid");
+          return buildForbiddenResponse(
+            url,
+            sigCheck.reason || "sig-invalid",
+            allowedCorsOrigin
+          );
         }
       } else if (!guard.allowed) {
-        return buildForbiddenResponse(url, "origin-forbidden");
+        return buildForbiddenResponse(url, "origin-forbidden", allowedCorsOrigin);
       }
       ((context.data as Record<string, unknown>) ||= {}).vodProxyAuth = {
         allowedCorsOrigin,
@@ -226,7 +242,8 @@ export const onRequest: PagesFunction = async (context) => {
     isGet &&
     !isVodProxy &&
     !isOg &&
-    !url.pathname.includes("/sync/");
+    !url.pathname.includes("/sync/") &&
+    !url.pathname.includes("/party/");
 
   const bypassCacheRead = url.searchParams.has("_r");
   const cache = typeof caches !== "undefined" ? (caches as any).default : null;
@@ -350,20 +367,26 @@ export const onRequest: PagesFunction = async (context) => {
   const body = await response.arrayBuffer();
 
   if (response.status === 200 && cache && cacheKey) {
-    const toStore = buildEdgeCacheResponse(
-      new Response(body, {
-        status: response.status,
-        statusText: response.statusText,
-      }),
-      headers
+    const { freshSec } = parseCacheControlTtl(
+      headers.get("Cache-Control") || ""
     );
-    if (toStore) {
-      if (context.waitUntil) {
-        try {
-          context.waitUntil(cache.put(cacheKey, toStore));
-        } catch {}
-      } else {
-        cache.put(cacheKey, toStore).catch(() => {});
+    // Do not let a ?_r= retry returning a short s-maxage=60 empty fallback overwrite good cache
+    if (!(bypassCacheRead && freshSec < 300)) {
+      const toStore = buildEdgeCacheResponse(
+        new Response(body, {
+          status: response.status,
+          statusText: response.statusText,
+        }),
+        headers
+      );
+      if (toStore) {
+        if (context.waitUntil) {
+          try {
+            context.waitUntil(cache.put(cacheKey, toStore));
+          } catch {}
+        } else {
+          cache.put(cacheKey, toStore).catch(() => {});
+        }
       }
     }
   }

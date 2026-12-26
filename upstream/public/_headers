@@ -1,6 +1,7 @@
 /*
   Cache-Control: public, max-age=0, must-revalidate
   ! Link
+  X-Content-Type-Options: nosniff
   X-Robots-Tag: noindex, nofollow, noarchive
 /
   ! X-Robots-Tag

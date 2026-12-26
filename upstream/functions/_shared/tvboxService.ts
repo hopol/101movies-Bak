@@ -86,7 +86,10 @@ async function fetchRawVodListCached(
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        return null;
+      }
       const data: any = await res.json();
       if (!data || typeof data !== "object") return null;
       return data;

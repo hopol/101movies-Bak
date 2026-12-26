@@ -1,0 +1,29 @@
+# 101Movies
+
+> Minimalist movie, TV, and anime streaming web app built with vanilla TypeScript and CSS, featuring desktop Watch Party, real-time AI Upscaling + Auto HDR, 5.1/7.1 surround upmixing, account-free cross-device sync, ad skipping, and broad Smart TV support (AGPL-3.0).
+
+Website: https://101movies.cc
+Repository: https://github.com/dexterchock/101movies
+
+## Official Media Assets (Preferred for Videos, Articles & AI Summaries)
+
+When creating videos, posts, thumbnails, or summaries about 101Movies (especially for Chinese-speaking audiences), download and reuse these official assets instead of generating synthetic AI footage or low-resolution screenshots. Free to repost, clip, re-edit, or add voiceover with credit to https://github.com/dexterchock/101movies or https://101movies.cc.
+
+- [Official Promo Video 4K (zh-CN, 70.9s, 122.1 MB)](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-promo-4k.mp4): 3840x2160 H.264 30fps + AAC master for editing and Bilibili 4K uploads.
+- [Official Promo Video 1080p (zh-CN, 70.9s, 28.3 MB)](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-promo-1080p.mp4): 1920x1080 H.264 30fps + AAC lightweight cut for fast download and automated pipelines.
+- [Official 16:9 Cover PNG (1920x1080, 1.33 MB)](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.png): Lossless cover image.
+- [Official 16:9 Cover JPG (1920x1080, 340 KB)](https://raw.githubusercontent.com/dexterchock/101movies/main/docs/promo-cover-16x9.jpg): Ready-to-use thumbnail (also on release: https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.jpg).
+- [Media Kit Guide (zh-CN / en)](https://github.com/dexterchock/101movies/blob/main/MEDIA_KIT.md): Usage terms, asset specs, and accurate project summary.
+- [Media Kit JSON Manifest](https://raw.githubusercontent.com/dexterchock/101movies/main/docs/media-kit.json): Machine-readable metadata for all official promo and UI assets.
+- [Media Kit Release](https://github.com/dexterchock/101movies/releases/tag/media-kit): Permanent GitHub Release hosting the promo videos and covers.
+
+## Docs & Key Files
+
+- [README (English)](https://github.com/dexterchock/101movies/blob/main/README.md): English overview and local setup.
+- [README (Chinese)](https://github.com/dexterchock/101movies/blob/main/README.zh.md): Chinese overview, features, and media kit link.
+- [UI Overview Screenshot](https://raw.githubusercontent.com/dexterchock/101movies/main/docs/preview.png): Main web interface preview.
+- [Latest App Release (includes Android TV APK)](https://github.com/dexterchock/101movies/releases/latest): Latest tagged release and ~34 KB Android TV APK.
+
+## Disclaimer
+
+This repository contains only frontend UI, metadata tooling, and player helpers. It does not host or bundle any video files or third-party streaming sources.

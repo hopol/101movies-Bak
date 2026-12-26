@@ -46,15 +46,28 @@ function getWebCrypto(): Crypto | undefined {
   return typeof crypto !== "undefined" ? crypto : (globalThis as any).crypto;
 }
 
+const HMAC_KEY_CACHE_MAX = 4;
+const hmacKeyCache = new Map<string, CryptoKey>();
+
 async function importHmacKey(secret: string): Promise<CryptoKey> {
+  const cached = hmacKeyCache.get(secret);
+  if (cached) return cached;
   const webCrypto = getWebCrypto()!;
-  return webCrypto.subtle.importKey(
+  const key = await webCrypto.subtle.importKey(
     "raw",
     textEncoder.encode(`${SIGN_DOMAIN_PREFIX}${secret}`),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
+  if (hmacKeyCache.size >= HMAC_KEY_CACHE_MAX) {
+    const oldestKey = hmacKeyCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      hmacKeyCache.delete(oldestKey);
+    }
+  }
+  hmacKeyCache.set(secret, key);
+  return key;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -168,16 +181,21 @@ export async function authorizeVodResolveResponse(
   const signer = await createVodProxySigner(signingSecret);
   if (!signer) return resolved;
 
+  const rawToNorm = new Map<string, string | null>();
   const uniqueUrls = new Set<string>();
+  const collectUrl = (rawUrl: string) => {
+    if (rawToNorm.has(rawUrl)) return;
+    const norm = normalizeGrantUrl(rawUrl);
+    rawToNorm.set(rawUrl, norm);
+    if (norm) uniqueUrls.add(norm);
+  };
   for (const src of resolved.sources) {
     for (const ep of src.episodes || []) {
-      const norm = normalizeGrantUrl(ep.url);
-      if (norm) uniqueUrls.add(norm);
+      collectUrl(ep.url);
     }
     for (const season of src.seasons || []) {
       for (const ep of season.episodes || []) {
-        const norm = normalizeGrantUrl(ep.url);
-        if (norm) uniqueUrls.add(norm);
+        collectUrl(ep.url);
       }
     }
   }
@@ -192,7 +210,7 @@ export async function authorizeVodResolveResponse(
   );
 
   const attachEp = <T extends { url: string; proxyAuth?: string }>(ep: T): T => {
-    const norm = normalizeGrantUrl(ep.url);
+    const norm = rawToNorm.get(ep.url);
     const proxyAuth = norm ? authMap.get(norm) : undefined;
     return proxyAuth ? { ...ep, proxyAuth } : ep;
   };

@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="300" viewBox="0 0 420 300" fill="none">
+  <defs>
+    <clipPath id="wpPlayerClip">
+      <rect x="0.5" y="0.5" width="419" height="299" rx="18"/>
+    </clipPath>
+    <linearGradient id="wpSky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172033"/>
+      <stop offset="55%" stop-color="#0e131e"/>
+      <stop offset="100%" stop-color="#07080c"/>
+    </linearGradient>
+    <radialGradient id="wpGlow" cx="55%" cy="44%" r="58%">
+      <stop offset="0%" stop-color="#7c93c3" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#2c3a59" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#07080c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wpScrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="46%" stop-color="#000000" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="emojiFace" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ffe169"/>
+      <stop offset="55%" stop-color="#ffc125"/>
+      <stop offset="100%" stop-color="#f09000"/>
+    </linearGradient>
+    <linearGradient id="fireOuter" x1="0.5" y1="1" x2="0.5" y2="0">
+      <stop offset="0%" stop-color="#e53935"/>
+      <stop offset="50%" stop-color="#fb6e00"/>
+      <stop offset="100%" stop-color="#ffa726"/>
+    </linearGradient>
+    <linearGradient id="fireInner" x1="0.5" y1="1" x2="0.5" y2="0">
+      <stop offset="0%" stop-color="#ffab00"/>
+      <stop offset="65%" stop-color="#ffe042"/>
+      <stop offset="100%" stop-color="#fff59d"/>
+    </linearGradient>
+    <linearGradient id="tearGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <filter id="emojiShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#wpPlayerClip)">
+    <!-- Full-bleed Cinema Stage Background -->
+    <rect x="0" y="0" width="420" height="300" fill="url(#wpSky)"/>
+    <rect x="0" y="0" width="420" height="300" fill="url(#wpGlow)"/>
+    <path d="M0 202 L72 164 L140 184 L218 140 L296 176 L356 152 L420 180 L420 300 L0 300 Z" fill="#0b0e16" opacity="0.9"/>
+    <path d="M0 226 L116 198 L210 216 L316 188 L420 212 L420 300 L0 300 Z" fill="#050609"/>
+    <rect x="0" y="186" width="420" height="114" fill="url(#wpScrim)"/>
+
+    <!-- Top Player Overlay: Back + Live Watch Party Count + Synced Pill -->
+    <circle cx="32" cy="30" r="14.5" fill="rgba(18,18,18,0.78)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+    <g transform="translate(24.5 22.5) scale(0.625)" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 19-7-7 7-7"/>
+      <path d="M19 12H5"/>
+    </g>
+
+    <rect x="54" y="15.5" width="58" height="29" rx="14.5" fill="rgba(20,83,45,0.48)" stroke="rgba(74,222,128,0.48)" stroke-width="1"/>
+    <g transform="translate(65.5 22.5) scale(0.625)" fill="none" stroke="#86efac" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+      <circle cx="9" cy="7" r="4"/>
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+      <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+    </g>
+    <text x="89" y="34.5" fill="#86efac" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600">3</text>
+
+    <rect x="320" y="15.5" width="82" height="29" rx="14.5" fill="rgba(18,18,18,0.82)" stroke="rgba(255,255,255,0.18)" stroke-width="1"/>
+    <circle cx="335.5" cy="30" r="3.5" fill="#4ade80"/>
+    <text x="346.5" y="34.5" fill="#ffffff" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600">Synced</text>
+
+    <!-- Floating Colorful Vector Emojis (bare emojis matching live .wp-react-float) -->
+    <!-- 1. Floating Fire -->
+    <line x1="138" y1="98" x2="180" y2="98" stroke="rgba(255,255,255,0.22)" stroke-width="1.3" stroke-linecap="round" stroke-dasharray="3 4.5"/>
+    <g transform="translate(97 78) scale(1.18)" filter="url(#emojiShadow)">
+      <path d="M16 2c.6 4.4 4.2 7.2 7.1 11.1 2.2 3 2.9 6.1 2.4 9.1C24.4 28.4 20.6 32 16 32s-8.4-3.6-9.5-9.8c-.5-2.7.2-5.4 1.8-7.6.2 2.2 1.2 3.8 2.8 4.4C10 14.3 12 7.6 16 2Z" fill="url(#fireOuter)"/>
+      <path d="M16.4 13.6c1.5 2.4 3.4 4.4 4.1 7.1.8 2.9-.1 6.1-2.1 7.8-1 .9-2.2 1.3-3.4 1.3-2.5 0-4.7-1.9-5-4.7-.2-2 .7-4 2.2-5.4.1 1 .5 1.8 1.2 2.2.2-2.8 1.2-5.9 3-8.3Z" fill="url(#fireInner)"/>
+    </g>
+
+    <!-- 2. Floating Laugh (Tears of Joy) -->
+    <line x1="283" y1="79" x2="332" y2="79" stroke="rgba(255,255,255,0.22)" stroke-width="1.3" stroke-linecap="round" stroke-dasharray="3 4.5"/>
+    <g transform="translate(242 60) scale(1.18)" filter="url(#emojiShadow)">
+      <circle cx="16" cy="16" r="14" fill="url(#emojiFace)"/>
+      <!-- Happy curved eyes -->
+      <path d="M7.8 12.6c1.3-2 3.6-2 4.9 0" fill="none" stroke="#5b3410" stroke-width="1.9" stroke-linecap="round"/>
+      <path d="M19.3 12.6c1.3-2 3.6-2 4.9 0" fill="none" stroke="#5b3410" stroke-width="1.9" stroke-linecap="round"/>
+      <!-- Open laugh mouth with teeth & tongue -->
+      <path d="M8.5 16.5h15c0 5-3.2 8.8-7.5 8.8s-7.5-3.8-7.5-8.8Z" fill="#5b2210"/>
+      <path d="M9.6 17h12.8c-.2 1.4-.9 2.3-1.6 2.3H11.2c-.7 0-1.4-.9-1.6-2.3Z" fill="#ffffff"/>
+      <path d="M12.2 23.6c1.1-1.3 2.4-1.8 3.8-1.8s2.7.5 3.8 1.8c-1.1 1-2.4 1.5-3.8 1.5s-2.7-.5-3.8-1.5Z" fill="#f06292"/>
+      <!-- Flying blue tears -->
+      <path d="M6.4 14.3c-1.7.7-4.5 2.7-5 4.8-.3 1.4.8 2.6 2.2 2.2 1.8-.5 3.2-3.4 3.5-5.6.1-.8-.1-1.7-.7-1.4Z" fill="url(#tearGrad)"/>
+      <path d="M25.6 14.3c1.7.7 4.5 2.7 5 4.8.3 1.4-.8 2.6-2.2 2.2-1.8-.5-3.2-3.4-3.5-5.6-.1-.8.1-1.7.7-1.4Z" fill="url(#tearGrad)"/>
+    </g>
+
+    <!-- 3. Floating Wow (Astonished) -->
+    <line x1="346" y1="142" x2="386" y2="142" stroke="rgba(255,255,255,0.2)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="3 4.5"/>
+    <g transform="translate(309 125) scale(1.06)" filter="url(#emojiShadow)">
+      <circle cx="16" cy="16" r="14" fill="url(#emojiFace)"/>
+      <!-- Raised brows -->
+      <path d="M8.6 9.7c1.2-1.2 2.9-1.4 4.1-.7" fill="none" stroke="#5b3410" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M23.4 9.7c-1.2-1.2-2.9-1.4-4.1-.7" fill="none" stroke="#5b3410" stroke-width="1.5" stroke-linecap="round"/>
+      <!-- Eyes -->
+      <ellipse cx="11.2" cy="13.5" rx="1.8" ry="2.2" fill="#4a2b0d"/>
+      <ellipse cx="20.8" cy="13.5" rx="1.8" ry="2.2" fill="#4a2b0d"/>
+      <!-- Open O mouth -->
+      <ellipse cx="16" cy="22" rx="3.4" ry="4.4" fill="#5b2210"/>
+    </g>
+
+    <!-- 4. Secondary Floating Fire (smaller, softer depth) -->
+    <line x1="208" y1="150" x2="238" y2="150" stroke="rgba(255,255,255,0.16)" stroke-width="1.1" stroke-linecap="round" stroke-dasharray="2.5 4"/>
+    <g transform="translate(174 134) scale(0.92)" opacity="0.92" filter="url(#emojiShadow)">
+      <path d="M16 2c.6 4.4 4.2 7.2 7.1 11.1 2.2 3 2.9 6.1 2.4 9.1C24.4 28.4 20.6 32 16 32s-8.4-3.6-9.5-9.8c-.5-2.7.2-5.4 1.8-7.6.2 2.2 1.2 3.8 2.8 4.4C10 14.3 12 7.6 16 2Z" fill="url(#fireOuter)"/>
+      <path d="M16.4 13.6c1.5 2.4 3.4 4.4 4.1 7.1.8 2.9-.1 6.1-2.1 7.8-1 .9-2.2 1.3-3.4 1.3-2.5 0-4.7-1.9-5-4.7-.2-2 .7-4 2.2-5.4.1 1 .5 1.8 1.2 2.2.2-2.8 1.2-5.9 3-8.3Z" fill="url(#fireInner)"/>
+    </g>
+
+    <!-- Progress Bar -->
+    <rect x="18" y="232" width="384" height="4" rx="2" fill="rgba(255,255,255,0.22)"/>
+    <rect x="18" y="232" width="234" height="4" rx="2" fill="rgba(255,255,255,0.36)"/>
+    <rect x="18" y="232" width="152" height="4" rx="2" fill="#ffffff"/>
+    <circle cx="170" cy="234" r="5" fill="#ffffff"/>
+
+    <!-- Bottom Player Control Row with Centered Monochrome Reaction Bar -->
+    <!-- Left: Play + Volume + Time -->
+    <g transform="translate(20 258) scale(0.75)" fill="#ffffff" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="6 3 20 12 6 21 6 3"/>
+    </g>
+    <g transform="translate(46 258) scale(0.75)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+    </g>
+    <text x="72" y="271.5" fill="#ffffff" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="500">14:44</text>
+
+    <!-- Center: 6 Monochrome Reaction Buttons (Laugh, Fire [hover], Wow, Sad, Angry, Poop) -->
+    <!-- 1. Laugh -->
+    <g transform="translate(128 257.5) scale(0.791667)" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9.5"/>
+      <path d="M7.5 13.5h9a4.5 4.5 0 0 1-9 0Z"/>
+      <path d="m7.5 9.8 2.2-1.2"/>
+      <path d="m16.5 9.8-2.2-1.2"/>
+    </g>
+
+    <!-- 2. Fire (hovered circle highlight) -->
+    <circle cx="168.5" cy="267" r="14.5" fill="rgba(255,255,255,0.18)"/>
+    <g transform="translate(159 257.5) scale(0.791667)" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.5c2.2 3.1 6.5 6.2 6.5 11.1a6.5 6.5 0 0 1-13 0c0-2.6 1.2-4.6 2.6-6 .2 1.8 1 2.9 2 3.2C9.8 8.3 10.6 5.2 12 2.5Z"/>
+    </g>
+
+    <!-- 3. Wow -->
+    <g transform="translate(190 257.5) scale(0.791667)" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9.5"/>
+      <circle cx="9" cy="9.5" r="0.7" fill="#ffffff"/>
+      <circle cx="15" cy="9.5" r="0.7" fill="#ffffff"/>
+      <ellipse cx="12" cy="15.2" rx="2.1" ry="2.4"/>
+    </g>
+
+    <!-- 4. Sad -->
+    <g transform="translate(221 257.5) scale(0.791667)" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9.5"/>
+      <circle cx="9" cy="9.5" r="0.7" fill="#ffffff"/>
+      <circle cx="15" cy="9.5" r="0.7" fill="#ffffff"/>
+      <path d="M8.5 16c1-1.6 2.2-2.2 3.5-2.2s2.5.6 3.5 2.2"/>
+      <path d="M17.2 11.2c.6 1 .9 1.7.9 2.2a1 1 0 0 1-2 0c0-.5.4-1.2 1.1-2.2Z"/>
+    </g>
+
+    <!-- 5. Angry -->
+    <g transform="translate(252 257.5) scale(0.791667)" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9.5"/>
+      <path d="m7.6 8.8 3 1.4"/>
+      <path d="m16.4 8.8-3 1.4"/>
+      <path d="M8.5 16c1-1.4 2.2-2 3.5-2s2.5.6 3.5 2"/>
+    </g>
+
+    <!-- 6. Poop -->
+    <g transform="translate(283 257.5) scale(0.791667)" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 4.5c.8 1.2 1 2.2.4 3.2 2 .1 3.3 1.3 3.1 3 2 .4 3.1 1.7 2.8 3.3 1.5.7 2.2 2 1.7 3.5-.5 1.3-1.8 2-3.4 2H7.4c-1.6 0-2.9-.7-3.4-2-.5-1.5.2-2.8 1.7-3.5-.3-1.6.8-2.9 2.8-3.3-.2-1.7 1.1-2.9 3.1-3-.6-1-.4-2 .4-3.2Z"/>
+    </g>
+
+    <!-- Right: AI + Fullscreen -->
+    <g transform="translate(343.5 258.5) scale(0.708333)" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="20" height="15" x="2" y="4.5" rx="3"/>
+      <path d="M7.2 15.5 9.7 8.5l2.5 7"/>
+      <path d="M8.1 13.4h3.2"/>
+      <path d="M15.8 8.5v7"/>
+    </g>
+
+    <g transform="translate(378 259) scale(0.666667)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+      <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+      <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="419" height="299" rx="18" fill="none" stroke="#26262a" stroke-width="1"/>
+</svg>

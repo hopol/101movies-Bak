@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="300" viewBox="0 0 420 300" fill="none">
+  <defs>
+    <clipPath id="wpRoomClip">
+      <rect x="0.5" y="0.5" width="419" height="299" rx="18"/>
+    </clipPath>
+    <!-- Single continuous gradient avoids any subpixel seam across History -->
+    <linearGradient id="navAlphaGrad" x1="0" y1="0" x2="420" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="78%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="98%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="navAlphaMask">
+      <rect x="0" y="220" width="420" height="80" fill="url(#navAlphaGrad)"/>
+    </mask>
+  </defs>
+
+  <g clip-path="url(#wpRoomClip)">
+    <!-- Dark OLED Stage Background matching ui-watch-party-player.svg -->
+    <rect x="0" y="0" width="420" height="300" fill="#09090b"/>
+
+    <!-- Watch Party Popover Window -->
+    <rect x="18" y="16" width="316" height="210" rx="20" fill="#141416" stroke="#2c2c32" stroke-width="1"/>
+
+    <!-- Header: Watch Party + Host badge + 3 watching -->
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+      <text x="36" y="44" fill="#ffffff" font-size="14" font-weight="700">Watch Party</text>
+      <rect x="127" y="29.5" width="42" height="20" rx="10" fill="rgba(74,222,128,0.16)"/>
+      <text x="148" y="43" text-anchor="middle" fill="#86efac" font-size="11" font-weight="600">Host</text>
+      <text x="316" y="43" text-anchor="end" fill="rgba(255,255,255,0.58)" font-size="11.5" font-weight="500">3 watching</text>
+    </g>
+
+    <!-- 6-Digit Room Code Display -->
+    <rect x="36" y="59" width="280" height="46" rx="14" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    <text x="176" y="90" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="22.5" font-weight="700" letter-spacing="4">482 910</text>
+
+    <!-- Action Row: Copy Code & Copy Link -->
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+      <rect x="36" y="114" width="136" height="36" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+      <g transform="translate(60 125) scale(0.583333)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+      </g>
+      <text x="80" y="136" fill="#ffffff" font-size="12" font-weight="600">Copy Code</text>
+
+      <rect x="180" y="114" width="136" height="36" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+      <g transform="translate(206 125) scale(0.583333)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+      </g>
+      <text x="226" y="136" fill="#ffffff" font-size="12" font-weight="600">Copy Link</text>
+    </g>
+
+    <!-- Subtle hint -->
+    <text x="176" y="167" text-anchor="middle" fill="rgba(255,255,255,0.44)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11">Share the code or link with friends</text>
+
+    <!-- Leave Room Button -->
+    <rect x="36" y="177" width="280" height="36" rx="18" fill="rgba(127,29,29,0.34)" stroke="rgba(248,113,113,0.36)" stroke-width="1"/>
+    <g transform="translate(128 188) scale(0.583333)" fill="none" stroke="#fca5a5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+      <polyline points="16 17 21 12 16 7"/>
+      <line x1="21" x2="9" y1="12" y2="12"/>
+    </g>
+    <text x="148" y="199" fill="#fca5a5" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600">Leave Room</text>
+
+    <!-- Bottom Navigation Row: Watch Party Trigger beside Trending -->
+    <rect x="18" y="239" width="66" height="42" rx="21" fill="#0d1410"/>
+    <rect x="18" y="239" width="66" height="42" rx="21" fill="rgba(20,83,45,0.48)" stroke="rgba(74,222,128,0.48)" stroke-width="1"/>
+    <g transform="translate(34 252) scale(0.666667)" fill="none" stroke="#86efac" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+      <circle cx="9" cy="7" r="4"/>
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+      <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+    </g>
+    <text x="59" y="264.5" fill="#86efac" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600">3</text>
+
+    <!-- Main Bottom Nav Capsule with smooth single-gradient fade on right edge -->
+    <g mask="url(#navAlphaMask)">
+      <rect x="94" y="236" width="352" height="48" rx="24" fill="#171719" stroke="#2c2c32" stroke-width="1"/>
+
+      <!-- Active Trending capsule -->
+      <rect x="98" y="241" width="104" height="38" rx="19" fill="#ffffff"/>
+      <g transform="translate(114 252.5) scale(0.625)" fill="none" stroke="#000000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+      </g>
+      <text x="134" y="264" fill="#000000" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600">Trending</text>
+
+      <!-- Rankings tab -->
+      <g transform="translate(220 252.5) scale(0.625)" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+        <path d="M4 22h16"/>
+        <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+        <path d="M14 14.66V17c0 .55-.47.98-.97 1.21C16.15 18.75 17 20.24 17 22"/>
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+      </g>
+      <text x="240" y="264" fill="rgba(255,255,255,0.72)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="500">Rankings</text>
+
+      <!-- History tab -->
+      <g transform="translate(322 252.5) scale(0.625)" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+        <path d="M3 3v5h5"/>
+        <path d="M12 7v5l4 2"/>
+      </g>
+      <text x="342" y="264" fill="rgba(255,255,255,0.72)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="500">History</text>
+    </g>
+  </g>
+
+  <rect x="0.5" y="0.5" width="419" height="299" rx="18" fill="none" stroke="#26262a" stroke-width="1"/>
+</svg>

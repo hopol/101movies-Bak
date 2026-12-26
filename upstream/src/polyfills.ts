@@ -40,6 +40,188 @@ if (typeof (Number as any).parseInt !== "function") {
 if (typeof (Number as any).parseFloat !== "function") {
   (Number as any).parseFloat = parseFloat;
 }
+if (typeof (Number as any).MAX_SAFE_INTEGER !== "number") {
+  (Number as any).MAX_SAFE_INTEGER = 9007199254740991;
+}
+
+if (typeof Array.from !== "function") {
+  (Array as any).from = function (
+    items: any,
+    mapFn?: (v: any, k: number) => any,
+    thisArg?: any
+  ) {
+    if (items == null) {
+      throw new TypeError("Cannot convert undefined or null to object");
+    }
+    const result: any[] = [];
+    const hasMap = typeof mapFn === "function";
+    const iterSym =
+      typeof Symbol !== "undefined" && Symbol.iterator
+        ? Symbol.iterator
+        : "@@iterator";
+    const iterMethod =
+      typeof items === "string"
+        ? null
+        : typeof items[iterSym] === "function"
+        ? items[iterSym]
+        : typeof items.next === "function"
+        ? () => items
+        : null;
+
+    if (iterMethod) {
+      const iter = iterMethod.call(items);
+      let idx = 0;
+      let step = iter.next();
+      while (step && !step.done) {
+        result.push(hasMap ? mapFn!.call(thisArg, step.value, idx) : step.value);
+        idx++;
+        step = iter.next();
+      }
+      return result;
+    }
+
+    const obj = Object(items);
+    const len = obj.length >>> 0;
+    for (let i = 0; i < len; i++) {
+      const val = typeof items === "string" ? items.charAt(i) : obj[i];
+      result.push(hasMap ? mapFn!.call(thisArg, val, i) : val);
+    }
+    return result;
+  };
+}
+
+if (typeof Array.prototype.find !== "function") {
+  (Array.prototype as any).find = function (
+    predicate: (value: any, index: number, obj: any[]) => boolean,
+    thisArg?: any
+  ) {
+    if (this == null) {
+      throw new TypeError("Array.prototype.find called on null or undefined");
+    }
+    if (typeof predicate !== "function") {
+      throw new TypeError("predicate must be a function");
+    }
+    const list = Object(this);
+    const len = list.length >>> 0;
+    for (let i = 0; i < len; i++) {
+      const val = list[i];
+      if (predicate.call(thisArg, val, i, list)) return val;
+    }
+    return undefined;
+  };
+}
+
+if (typeof Array.prototype.findIndex !== "function") {
+  (Array.prototype as any).findIndex = function (
+    predicate: (value: any, index: number, obj: any[]) => boolean,
+    thisArg?: any
+  ) {
+    if (this == null) {
+      throw new TypeError("Array.prototype.findIndex called on null or undefined");
+    }
+    if (typeof predicate !== "function") {
+      throw new TypeError("predicate must be a function");
+    }
+    const list = Object(this);
+    const len = list.length >>> 0;
+    for (let i = 0; i < len; i++) {
+      if (predicate.call(thisArg, list[i], i, list)) return i;
+    }
+    return -1;
+  };
+}
+
+if (typeof Array.prototype.includes !== "function") {
+  (Array.prototype as any).includes = function (
+    searchElement: any,
+    fromIndex?: number
+  ) {
+    if (this == null) {
+      throw new TypeError("Array.prototype.includes called on null or undefined");
+    }
+    const list = Object(this);
+    const len = list.length >>> 0;
+    if (len === 0) return false;
+    const n = fromIndex ? Number(fromIndex) : 0;
+    let k = n >= 0 ? Math.floor(n) : Math.max(0, len + Math.floor(n));
+    if (n !== n) k = 0;
+    while (k < len) {
+      const cur = list[k];
+      if (cur === searchElement || (cur !== cur && searchElement !== searchElement)) {
+        return true;
+      }
+      k++;
+    }
+    return false;
+  };
+}
+
+if (typeof String.prototype.startsWith !== "function") {
+  (String.prototype as any).startsWith = function (
+    search: any,
+    pos?: number
+  ) {
+    if (this == null) {
+      throw new TypeError("String.prototype.startsWith called on null or undefined");
+    }
+    if (search instanceof RegExp) {
+      throw new TypeError("First argument to String.prototype.startsWith must not be a regular expression");
+    }
+    const str = String(this);
+    const searchStr = String(search);
+    const start = Math.min(Math.max(pos ? Number(pos) || 0 : 0, 0), str.length);
+    return str.slice(start, start + searchStr.length) === searchStr;
+  };
+}
+
+if (typeof String.prototype.endsWith !== "function") {
+  (String.prototype as any).endsWith = function (
+    search: any,
+    endPosition?: number
+  ) {
+    if (this == null) {
+      throw new TypeError("String.prototype.endsWith called on null or undefined");
+    }
+    if (search instanceof RegExp) {
+      throw new TypeError("First argument to String.prototype.endsWith must not be a regular expression");
+    }
+    const str = String(this);
+    const searchStr = String(search);
+    const len = str.length;
+    const end =
+      endPosition === undefined
+        ? len
+        : Math.min(Math.max(Math.floor(Number(endPosition) || 0), 0), len);
+    const start = end - searchStr.length;
+    if (start < 0) return false;
+    return str.slice(start, end) === searchStr;
+  };
+}
+
+if (typeof String.prototype.includes !== "function") {
+  (String.prototype as any).includes = function (
+    search: any,
+    position?: number
+  ) {
+    if (this == null) {
+      throw new TypeError("String.prototype.includes called on null or undefined");
+    }
+    if (search instanceof RegExp) {
+      throw new TypeError("First argument to String.prototype.includes must not be a regular expression");
+    }
+    const str = String(this);
+    const start = position ? Math.max(0, Number(position) || 0) : 0;
+    return str.indexOf(String(search), start) !== -1;
+  };
+}
+
+// Guard hls.light's Symbol.toPrimitive lookup on Chrome 37 without enabling Symbol.iterator
+if (typeof Symbol === "undefined") {
+  const globalObj = (
+    typeof window !== "undefined" ? window : globalThis
+  ) as any;
+  globalObj.Symbol = { toPrimitive: "@@toPrimitive" };
+}
 
 if (
   typeof NodeList !== "undefined" &&
@@ -231,7 +413,17 @@ if (typeof Promise === "undefined") {
   globalObj.Promise = PolyfillPromise;
 }
 
-if (typeof Map === "undefined") {
+let hasCompleteMap = false;
+if (typeof Map === "function") {
+  try {
+    const probe = new Map([["a", 1]]);
+    hasCompleteMap =
+      probe.get("a") === 1 && typeof probe.values === "function";
+  } catch {
+    hasCompleteMap = false;
+  }
+}
+if (!hasCompleteMap) {
   const globalObj = (
     typeof window !== "undefined" ? window : globalThis
   ) as any;
@@ -363,7 +555,16 @@ if (typeof Map === "undefined") {
   globalObj.Map = PolyfillMap;
 }
 
-if (typeof Set === "undefined") {
+let hasCompleteSet = false;
+if (typeof Set === "function") {
+  try {
+    const probe = new Set([1]);
+    hasCompleteSet = probe.has(1) && typeof probe.values === "function";
+  } catch {
+    hasCompleteSet = false;
+  }
+}
+if (!hasCompleteSet) {
   const globalObj = (
     typeof window !== "undefined" ? window : globalThis
   ) as any;
@@ -618,8 +819,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   }
 }
 
-// 2. Element.prototype.append / Element.prototype.replaceChildren (Chrome 54 / Chrome 86)
+// 2. Element.prototype.closest / append / replaceChildren (Chrome 41 / 54 / 86)
 if (typeof Element !== "undefined") {
+  if (!Element.prototype.closest) {
+    Element.prototype.closest = function (selector: string) {
+      let el: any = this;
+      const matcher =
+        el.matches ||
+        el.webkitMatchesSelector ||
+        el.msMatchesSelector;
+      if (typeof matcher !== "function") return null;
+      while (el && el.nodeType === 1) {
+        if (matcher.call(el, selector)) return el;
+        el = el.parentElement || el.parentNode;
+      }
+      return null;
+    };
+  }
+
   if (!Element.prototype.append) {
     Element.prototype.append = function (...nodes: (Node | string)[]) {
       const frag = document.createDocumentFragment();
@@ -717,8 +934,35 @@ if (typeof Promise !== "undefined") {
   }
 }
 
-// 5. AbortController / AbortSignal (Chrome 66) & addEventListener({ signal }) (Chrome 90)
+// 5. Constructible DOMException (Chrome < 46), AbortController / AbortSignal (Chrome 66),
+// XHR-backed fetch (Chrome < 42), and addEventListener({ signal, once }) (Chrome < 55 / 90)
 if (typeof window !== "undefined") {
+  let domExceptionConstructible = false;
+  try {
+    const NativeDE = (window as any).DOMException;
+    if (typeof NativeDE === "function") {
+      const probe = new NativeDE("test", "AbortError");
+      domExceptionConstructible = probe && probe.name === "AbortError";
+    }
+  } catch {
+    domExceptionConstructible = false;
+  }
+  if (!domExceptionConstructible) {
+    const NativeDE = (window as any).DOMException;
+    const PolyfillDOMException = function (
+      message?: string,
+      name?: string
+    ) {
+      const err = new Error(message === undefined ? "" : String(message));
+      err.name = name === undefined ? "Error" : String(name);
+      return err;
+    } as any;
+    if (NativeDE && NativeDE.prototype) {
+      PolyfillDOMException.prototype = NativeDE.prototype;
+    }
+    (window as any).DOMException = PolyfillDOMException;
+  }
+
   if (typeof (window as any).AbortController === "undefined") {
     type AbortListener = (ev: Event) => void;
 
@@ -805,8 +1049,240 @@ if (typeof window !== "undefined") {
     (window as any).AbortController = PolyfillAbortController;
   }
 
-  // Test if EventTarget.addEventListener honors { signal }; wrap if unsupported (Chrome < 90)
+  // XHR-backed fetch polyfill for Chrome 37-41 (leaves window.ReadableStream/Request undefined
+  // so hls.light-1.7.4 stays on its native XhrLoader).
+  if (typeof window.fetch !== "function" && typeof XMLHttpRequest === "function") {
+    const utf8ToArrayBuffer = (str: string): ArrayBuffer => {
+      const bytes: number[] = [];
+      for (let i = 0; i < str.length; i++) {
+        let c = str.charCodeAt(i);
+        if (c < 0x80) {
+          bytes.push(c);
+        } else if (c < 0x800) {
+          bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+        } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+          const c2 = str.charCodeAt(++i);
+          const cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+          bytes.push(
+            0xf0 | (cp >> 18),
+            0x80 | ((cp >> 12) & 0x3f),
+            0x80 | ((cp >> 6) & 0x3f),
+            0x80 | (cp & 0x3f)
+          );
+        } else {
+          bytes.push(
+            0xe0 | (c >> 12),
+            0x80 | ((c >> 6) & 0x3f),
+            0x80 | (c & 0x3f)
+          );
+        }
+      }
+      const out = new Uint8Array(bytes.length);
+      for (let i = 0; i < bytes.length; i++) out[i] = bytes[i];
+      return out.buffer;
+    };
+
+    const parseRawHeaders = (raw: string): Record<string, string> => {
+      const map: Record<string, string> = {};
+      if (!raw) return map;
+      const lines = raw.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const colon = line.indexOf(":");
+        if (colon <= 0) continue;
+        const key = line.slice(0, colon).trim().toLowerCase();
+        const val = line.slice(colon + 1).trim();
+        map[key] = key in map ? `${map[key]}, ${val}` : val;
+      }
+      return map;
+    };
+
+    const createXhrResponse = (
+      status: number,
+      statusText: string,
+      url: string,
+      headerMap: Record<string, string>,
+      bodyText: string
+    ) => {
+      const headers = {
+        get(name: string): string | null {
+          const key = String(name || "").toLowerCase();
+          return Object.prototype.hasOwnProperty.call(headerMap, key)
+            ? headerMap[key]
+            : null;
+        },
+        has(name: string): boolean {
+          const key = String(name || "").toLowerCase();
+          return Object.prototype.hasOwnProperty.call(headerMap, key);
+        },
+      };
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        statusText,
+        url,
+        body: null,
+        headers,
+        text() {
+          return Promise.resolve(bodyText);
+        },
+        json() {
+          return new Promise((resolve, reject) => {
+            try {
+              resolve(JSON.parse(bodyText));
+            } catch (e) {
+              reject(e);
+            }
+          });
+        },
+        arrayBuffer() {
+          return Promise.resolve(utf8ToArrayBuffer(bodyText));
+        },
+        clone() {
+          return createXhrResponse(status, statusText, url, headerMap, bodyText);
+        },
+      };
+    };
+
+    (window as any).fetch = function (input: any, init?: any) {
+      const opts = init || {};
+      const url =
+        typeof input === "string"
+          ? input
+          : input && typeof input.url === "string"
+          ? input.url
+          : String(input);
+      const method = (opts.method ? String(opts.method) : "GET").toUpperCase();
+      const signal = opts.signal;
+
+      if (signal && signal.aborted) {
+        return Promise.reject(new DOMException("Aborted", "AbortError"));
+      }
+
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        let settled = false;
+
+        const cleanup = () => {
+          if (signal && typeof signal.removeEventListener === "function") {
+            signal.removeEventListener("abort", onAbort);
+          }
+        };
+
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try {
+            xhr.abort();
+          } catch {}
+          reject(new DOMException("Aborted", "AbortError"));
+        };
+
+        if (signal && typeof signal.addEventListener === "function") {
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+
+        xhr.open(method, url, true);
+        if (opts.credentials === "include") {
+          xhr.withCredentials = true;
+        }
+
+        const reqHeaders = opts.headers;
+        if (reqHeaders) {
+          if (typeof reqHeaders.forEach === "function") {
+            reqHeaders.forEach((value: any, key: string) => {
+              try {
+                xhr.setRequestHeader(key, String(value));
+              } catch {}
+            });
+          } else if (typeof reqHeaders === "object") {
+            const keys = Object.keys(reqHeaders);
+            for (let i = 0; i < keys.length; i++) {
+              const k = keys[i];
+              try {
+                xhr.setRequestHeader(k, String(reqHeaders[k]));
+              } catch {}
+            }
+          }
+        }
+
+        xhr.onload = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          const status = xhr.status === 1223 ? 204 : xhr.status;
+          if (status === 0) {
+            reject(new TypeError("Network request failed"));
+            return;
+          }
+          const bodyText =
+            typeof xhr.responseText === "string"
+              ? xhr.responseText
+              : String((xhr as any).response || "");
+          resolve(
+            createXhrResponse(
+              status,
+              xhr.statusText || "",
+              (xhr as any).responseURL || url,
+              parseRawHeaders(xhr.getAllResponseHeaders() || ""),
+              bodyText
+            )
+          );
+        };
+
+        xhr.onerror = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new TypeError("Network request failed"));
+        };
+
+        xhr.ontimeout = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new TypeError("Network request failed"));
+        };
+
+        xhr.onabort = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new DOMException("Aborted", "AbortError"));
+        };
+
+        try {
+          xhr.send(opts.body === undefined ? null : opts.body);
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            cleanup();
+            reject(err);
+          }
+        }
+      });
+    };
+  }
+
+  // Test if EventTarget.addEventListener honors options objects (Chrome < 55) and { signal } (Chrome < 90)
   if (typeof EventTarget !== "undefined" && typeof (window as any).AbortController === "function") {
+    let supportsListenerOptions = false;
+    try {
+      const optsProbe: any = {};
+      Object.defineProperty(optsProbe, "once", {
+        get() {
+          supportsListenerOptions = true;
+          return false;
+        },
+      });
+      const testEl = document.createElement("div");
+      testEl.addEventListener("x-opt-test", () => {}, optsProbe);
+      testEl.removeEventListener("x-opt-test", () => {});
+    } catch {
+      supportsListenerOptions = false;
+    }
+
     let supportsListenerSignal = false;
     try {
       const testEl = document.createElement("div");
@@ -822,7 +1298,7 @@ if (typeof window !== "undefined") {
       supportsListenerSignal = false;
     }
 
-    if (!supportsListenerSignal) {
+    if (!supportsListenerSignal || !supportsListenerOptions) {
       const origAdd = EventTarget.prototype.addEventListener;
       EventTarget.prototype.addEventListener = function (
         this: EventTarget,
@@ -830,40 +1306,45 @@ if (typeof window !== "undefined") {
         listener: EventListenerOrEventListenerObject | null,
         options?: boolean | AddEventListenerOptions
       ) {
-        if (
-          options &&
-          typeof options === "object" &&
-          options.signal
-        ) {
+        if (options && typeof options === "object") {
           const sig = options.signal;
-          if (sig.aborted || !listener) return;
-          const cleanOpts: AddEventListenerOptions = {
-            capture: !!options.capture,
-            once: !!options.once,
-            passive: !!options.passive,
-          };
+          if ((sig && sig.aborted) || !listener) return;
           const captureFlag = !!options.capture;
-          const onAbort = () => {
-            this.removeEventListener(type, listener, captureFlag);
-          };
-          sig.addEventListener("abort", onAbort, { once: true });
-          try {
-            origAdd.call(this, type, listener, cleanOpts);
-          } catch {
-            origAdd.call(this, type, listener, captureFlag);
+          const onceFlag = !!options.once;
+          let actualListener: EventListenerOrEventListenerObject = listener;
+          if (onceFlag && !supportsListenerOptions) {
+            actualListener = (ev: Event) => {
+              this.removeEventListener(type, actualListener, captureFlag);
+              if (typeof listener === "function") {
+                listener.call(this, ev);
+              } else if (typeof listener.handleEvent === "function") {
+                listener.handleEvent(ev);
+              }
+            };
+          }
+          if (sig) {
+            const onAbort = () => {
+              this.removeEventListener(type, actualListener, captureFlag);
+            };
+            sig.addEventListener("abort", onAbort, { once: true });
+          }
+          if (supportsListenerOptions) {
+            const cleanOpts: AddEventListenerOptions = {
+              capture: captureFlag,
+              once: onceFlag,
+              passive: !!options.passive,
+            };
+            try {
+              origAdd.call(this, type, actualListener, cleanOpts);
+            } catch {
+              origAdd.call(this, type, actualListener, captureFlag);
+            }
+          } else {
+            origAdd.call(this, type, actualListener, captureFlag);
           }
           return;
         }
-        try {
-          origAdd.call(this, type, listener, options);
-        } catch {
-          origAdd.call(
-            this,
-            type,
-            listener,
-            typeof options === "object" && options !== null ? !!options.capture : !!options
-          );
-        }
+        origAdd.call(this, type, listener, !!options);
       };
     }
   }

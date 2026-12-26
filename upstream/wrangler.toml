@@ -1,5 +1,6 @@
 name = "101movies"
 compatibility_date = "2024-09-23"
+# Required by Cloudflare Pages CI (wrangler 3.x) for node:stream; do not remove even if local wrangler 4.x builds without it.
 compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "dist"
 

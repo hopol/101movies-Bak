@@ -43,6 +43,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
   let nextAutoRenewAt = 0;
   const MAX_AUTO_RENEWALS = 2;
   let codeFetchAc: AbortController | null = null;
+  let codeReqSeq = 0;
   const prevFocused = document.activeElement as HTMLElement | null;
 
   const backdrop = document.createElement("div");
@@ -215,6 +216,8 @@ export function openSyncModal(onClose: () => void): SyncModalController {
     (e: KeyboardEvent) => {
       if (
         e.key === "Escape" ||
+        e.key === "BrowserBack" ||
+        e.key === "GoBack" ||
         e.keyCode === 10009 ||
         e.key === "XF86Back"
       ) {
@@ -223,7 +226,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
         handleClose();
       }
     },
-    { signal }
+    { capture: true, signal }
   );
 
   function updateCountdownAndCode() {
@@ -320,6 +323,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
     codeFetchAc?.abort();
     const reqAc = new AbortController();
     codeFetchAc = reqAc;
+    const reqSeq = ++codeReqSeq;
 
     loadingCode = true;
     codeExpired = false;
@@ -329,7 +333,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
 
     try {
       const res = await requestSyncCode(reqAc.signal, { forceFresh });
-      if (signal.aborted || reqAc.signal.aborted) return;
+      if (signal.aborted || reqAc.signal.aborted || reqSeq !== codeReqSeq) return;
       code = res.code;
       pendingGroupId = res.groupId;
       expiresAt = res.expiresAt;
@@ -496,10 +500,14 @@ export function openSyncModal(onClose: () => void): SyncModalController {
       /^\d{4}$/.test(code)
     ) {
       renewingCode = true;
-      void requestSyncCode(signal, { renewCode: code })
+      codeFetchAc?.abort();
+      const renewAc = new AbortController();
+      codeFetchAc = renewAc;
+      const renewSeq = ++codeReqSeq;
+      void requestSyncCode(renewAc.signal, { renewCode: code })
         .then((res) => {
           renewingCode = false;
-          if (signal.aborted) return;
+          if (signal.aborted || renewAc.signal.aborted || renewSeq !== codeReqSeq) return;
           autoRenewCount++;
           nextAutoRenewAt = 0;
           code = res.code;
@@ -509,8 +517,10 @@ export function openSyncModal(onClose: () => void): SyncModalController {
           updateCountdownAndCode();
         })
         .catch(() => {
-          renewingCode = false;
-          nextAutoRenewAt = Date.now() + 15_000;
+          if (renewSeq === codeReqSeq) {
+            renewingCode = false;
+            nextAutoRenewAt = Date.now() + 15_000;
+          }
         });
     }
     if (remainingMs <= 0) {
@@ -562,9 +572,12 @@ export function openSyncModal(onClose: () => void): SyncModalController {
       void checkPendingGroupPaired(pendingGroupId, signal);
     } else if (synced) {
       // Silently verify the paired device's reusable code is still active on the server
-      void requestSyncCode(signal, { bypassLocalCache: true })
+      const verifyAc = new AbortController();
+      codeFetchAc = verifyAc;
+      const verifySeq = ++codeReqSeq;
+      void requestSyncCode(verifyAc.signal, { bypassLocalCache: true })
         .then((fresh) => {
-          if (signal.aborted) return;
+          if (signal.aborted || verifyAc.signal.aborted || verifySeq !== codeReqSeq) return;
           if (fresh.code !== code || fresh.expiresAt !== expiresAt) {
             code = fresh.code;
             pendingGroupId = fresh.groupId;

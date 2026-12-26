@@ -1,4 +1,4 @@
-import { api, appendApiToken } from "../api";
+import { api, appendApiToken, maybeReloadForStaleApiToken } from "../api";
 import { hasPendingBrowseFocus, tryRestoreBrowseFocus } from "../browseFocus";
 import {
   BOOKMARK_PAGE_HOST,
@@ -9,13 +9,12 @@ import { t } from "../i18n";
 import { icons } from "../icons";
 import { MediaItem } from "../types";
 import {
-  GRID_COLS_CLASS,
-  GRID_ROWS_CLASS,
   appendGridPlaceholders,
+  applyBrowseGridLayout,
+  applyBrowsePageWidth,
   attachGridEdgePagination,
   attachHorizontalSwipe,
   attachWheelPagination,
-  cn,
   copyTextWithFallback,
   escapeHtml,
   observeResponsiveGrid,
@@ -112,6 +111,7 @@ export function mount(container: HTMLElement): ViewCleanup {
     false,
     (next) => {
       gridState = next;
+      applyBrowsePageWidth(root, next);
       renderStage();
     },
     signal
@@ -120,6 +120,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   // Build static shell
   const root = document.createElement("div");
   root.className = "browse-page";
+  applyBrowsePageWidth(root, gridState);
 
   const topBar = document.createElement("div");
   topBar.className = "top-bar top-bar--single-row";
@@ -424,14 +425,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
     if (loading) {
       const grid = document.createElement("div");
-      grid.className = cn(
-        "media-grid",
-        GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-        GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2"
-      );
-      grid.style.maxHeight = gridState.maxGridHeight
-        ? `${gridState.maxGridHeight}px`
-        : "";
+      applyBrowseGridLayout(grid, gridState);
       renderSkeletonCards(grid, itemsPerPage);
       stage.replaceChildren(grid);
       return;
@@ -444,14 +438,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
     if (visibleResults.length > 0) {
       const grid = document.createElement("div");
-      grid.className = cn(
-        "media-grid",
-        GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-        GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2"
-      );
-      grid.style.maxHeight = gridState.maxGridHeight
-        ? `${gridState.maxGridHeight}px`
-        : "";
+      applyBrowseGridLayout(grid, gridState);
 
       gridRenderAbort = new AbortController();
       const placeholderCount = Math.max(0, itemsPerPage - visibleResults.length);
@@ -672,7 +659,13 @@ export function mount(container: HTMLElement): ViewCleanup {
   if (!pulseFetchStarted && typeof window !== "undefined") {
     pulseFetchStarted = true;
     fetch(appendApiToken("/api/stats"), { cache: "default" })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (!res.ok) {
+          maybeReloadForStaleApiToken(res, "/api/stats");
+          return null;
+        }
+        return res.json();
+      })
       .then((data: { views?: unknown; visitors?: unknown } | null) => {
         const views = Number(data?.views || 0);
         const visitors = Number(data?.visitors || 0);

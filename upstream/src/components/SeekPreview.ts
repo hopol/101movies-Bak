@@ -1,6 +1,17 @@
 import type HlsType from "hls.js";
 import type { Fragment } from "hls.js";
 import { isDesktopPointerEnvironment } from "../utils";
+import {
+  buildHlsAesIv,
+  canvasToPreviewUrl,
+  decodePreviewFromBuffer,
+  fetchAndDecodePreview,
+  findTsSyncOffset,
+  importAes128CbcKey,
+  isWebCodecsPreviewSupported,
+  isWebCryptoAesCbcSupported,
+  revokePreviewBlobUrl,
+} from "./SeekPreviewWebCodecs";
 
 export interface SeekPreviewState {
   available: boolean;
@@ -41,25 +52,40 @@ interface PreviewFragLoaderHooks {
 const PREVIEW_MAX_WIDTH = 448;
 const PREVIEW_MAX_HEIGHT = 252;
 const PREVIEW_JPEG_QUALITY = 0.72;
-const MAX_CACHE_ENTRIES = 80;
-const RAM_HOVER_DEBOUNCE_MS = 40;
-const NET_HOVER_DEBOUNCE_MS = 100;
+const MAX_CACHE_ENTRIES = 200;
+const RAM_HOVER_DEBOUNCE_WEBCODECS_MS = 16;
+const RAM_HOVER_DEBOUNCE_FALLBACK_MS = 40;
+const NET_HOVER_DEBOUNCE_MS = 50;
 const ATTEMPT_TIMEOUT_MS = 6500;
 const MAX_CONSECUTIVE_INITIAL_FAILURES = 3;
 const SHORT_FRAG_THRESHOLD_SEC = 3;
 const SHORT_FRAG_STEP_SEC = 8;
 
-const MAX_RAM_ENTRIES = 12;
-const MAX_RAM_TOTAL_BYTES = 25 * 1024 * 1024;
+const MAX_RAM_ENTRIES = 24;
+const MAX_RAM_TOTAL_BYTES = 16 * 1024 * 1024;
 const MAX_SINGLE_RAM_BYTES = 8 * 1024 * 1024;
-const MAX_PREDECODE_QUEUE = 10;
-const IDLE_PREDECODE_FAST_MS = 120;
-const IDLE_PREDECODE_UPSCALE_MS = 320;
+const MAX_PREDECODE_QUEUE = 24;
+const BACK_BUFFER_KEEP_SEC = 30;
+const IDLE_PREDECODE_FAST_WEBCODECS_MS = 30;
+const IDLE_PREDECODE_FAST_FALLBACK_MS = 120;
+const IDLE_PREDECODE_UPSCALE_WEBCODECS_MS = 90;
+const IDLE_PREDECODE_UPSCALE_FALLBACK_MS = 320;
 const IDLE_RETRY_DELAY_MS = 500;
 const TS_PACKET_SIZE = 188;
 const TS_SYNC_BYTE = 0x47;
 const EARLY_ABORT_MIN_BYTES = 400_000;
 const MAIN_CAPTURE_TS_PREFIX_BYTES = 450_072; // 2394 * 188-byte TS packets
+const MAIN_CAPTURE_WEBCODECS_TS_BYTES = 262_072; // 1394 * 188-byte TS packets
+const MAIN_CAPTURE_WEBCODECS_AES_BYTES = 262_144; // 16384 * 16-byte AES blocks
+
+function shouldPredecodeFragment(frag: Fragment): boolean {
+  if (frag.duration >= SHORT_FRAG_THRESHOLD_SEC) return true;
+  const start = Number.isFinite(frag.start) ? Math.max(0, frag.start) : 0;
+  const end = start + frag.duration;
+  const firstSnap =
+    Math.ceil(start / SHORT_FRAG_STEP_SEC) * SHORT_FRAG_STEP_SEC;
+  return firstSnap < end;
+}
 
 export function isDesktopSeekPreviewSupported(): boolean {
   return (
@@ -188,12 +214,13 @@ function getFragmentKey(frag: Fragment): string {
 function captureVideoFrame(
   vid: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  ctx: CanvasRenderingContext2D
-): { dataUrl: string; tainted: boolean } {
+  ctx: CanvasRenderingContext2D,
+  isStale?: () => boolean
+): Promise<{ url: string; tainted: boolean }> {
   const vw = vid.videoWidth;
   const vh = vid.videoHeight;
   if (vw <= 0 || vh <= 0) {
-    return { dataUrl: "", tainted: false };
+    return Promise.resolve({ url: "", tainted: false });
   }
   const scale = Math.min(PREVIEW_MAX_WIDTH / vw, PREVIEW_MAX_HEIGHT / vh, 1);
   const targetW = Math.max(2, Math.round(vw * scale));
@@ -203,16 +230,13 @@ function captureVideoFrame(
 
   try {
     ctx.drawImage(vid, 0, 0, targetW, targetH);
-    return {
-      dataUrl: canvas.toDataURL("image/jpeg", PREVIEW_JPEG_QUALITY),
-      tainted: false,
-    };
+    return canvasToPreviewUrl(canvas, PREVIEW_JPEG_QUALITY, isStale);
   } catch (err: any) {
     const msg = `${err?.name || ""} ${err?.message || ""}`;
-    return {
-      dataUrl: "",
+    return Promise.resolve({
+      url: "",
       tainted: /SecurityError|tainted|cross-origin/i.test(msg),
-    };
+    });
   }
 }
 
@@ -590,10 +614,16 @@ export function createSeekPreview(
   let destroyed = false;
   let tripped = false;
   let harvestDisabled = false;
+  let harvestInFlight = false;
+  let harvestSeq = 0;
   let successCount = 0;
   let consecutiveFailures = 0;
   let lastImageUrl: string | null = null;
+  let deferredRevokeUrl: string | null = null;
   let lastEmittedKey = "";
+
+  const webCodecsEnabled = isWebCodecsPreviewSupported();
+  const webCryptoAesEnabled = webCodecsEnabled && isWebCryptoAesCbcSupported();
 
   let checkedFragmentsRef: Fragment[] | null = null;
   let checkedFragmentsEligible = false;
@@ -613,6 +643,7 @@ export function createSeekPreview(
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let idleCallbackId: number | null = null;
   let activeAttemptAbort: (() => void) | null = null;
+  let webCodecsAbortCtrl: AbortController | null = null;
   let activeBlobUrl: string | null = null;
   let pendingKey = "";
   let inFlightKey = "";
@@ -624,16 +655,29 @@ export function createSeekPreview(
   let attemptForceFull = false;
   let attemptUsedTruncated = false;
 
-  const getIdlePredecodeDelayMs = (): number =>
-    options.isUpscaleActive?.()
-      ? IDLE_PREDECODE_UPSCALE_MS
-      : IDLE_PREDECODE_FAST_MS;
+  const getIdlePredecodeDelayMs = (): number => {
+    if (options.isUpscaleActive?.()) {
+      return webCodecsEnabled
+        ? IDLE_PREDECODE_UPSCALE_WEBCODECS_MS
+        : IDLE_PREDECODE_UPSCALE_FALLBACK_MS;
+    }
+    return webCodecsEnabled
+      ? IDLE_PREDECODE_FAST_WEBCODECS_MS
+      : IDLE_PREDECODE_FAST_FALLBACK_MS;
+  };
+
+  const getRamHoverDebounceMs = (): number =>
+    webCodecsEnabled
+      ? RAM_HOVER_DEBOUNCE_WEBCODECS_MS
+      : RAM_HOVER_DEBOUNCE_FALLBACK_MS;
 
   const cache = new Map<string, string>();
   const ramCache = new Map<string, RamFragEntry>();
   const predecodeQueue: { frag: Fragment; key: string; url: string }[] = [];
   let ramTotalBytes = 0;
   const keyBlobMap = new Map<string, string>();
+  const aesKeyCache = new Map<string, CryptoKey>();
+  const aesKeyRawMap = new Map<string, Uint8Array>();
 
   const emitState = (state: SeekPreviewState) => {
     if (destroyed) return;
@@ -661,6 +705,40 @@ export function createSeekPreview(
       } catch {}
     });
     keyBlobMap.clear();
+    aesKeyCache.clear();
+    aesKeyRawMap.clear();
+  };
+
+  const setLastImageUrl = (nextUrl: string | null) => {
+    lastImageUrl = nextUrl;
+    if (deferredRevokeUrl && deferredRevokeUrl !== nextUrl) {
+      revokePreviewBlobUrl(deferredRevokeUrl);
+      deferredRevokeUrl = null;
+    }
+  };
+
+  const safeRevokeThumbnail = (url: string | null | undefined) => {
+    if (!url || url.indexOf("blob:") !== 0) return;
+    if (url === lastImageUrl) {
+      deferredRevokeUrl = url;
+      return;
+    }
+    revokePreviewBlobUrl(url);
+  };
+
+  const clearThumbnailCache = () => {
+    cache.forEach((imgUrl) => {
+      revokePreviewBlobUrl(imgUrl);
+    });
+    cache.clear();
+    if (deferredRevokeUrl) {
+      revokePreviewBlobUrl(deferredRevokeUrl);
+      deferredRevokeUrl = null;
+    }
+    if (lastImageUrl) {
+      revokePreviewBlobUrl(lastImageUrl);
+      lastImageUrl = null;
+    }
   };
 
   const cacheKeyBytes = (
@@ -670,6 +748,11 @@ export function createSeekPreview(
     const cleanUri = String(uri || "").trim();
     if (!cleanUri || !keyBytes || keyBytes.byteLength !== 16) {
       return keyBlobMap.get(cleanUri) || null;
+    }
+    if (!aesKeyRawMap.has(cleanUri)) {
+      const rawCopy = new Uint8Array(new ArrayBuffer(16));
+      rawCopy.set(keyBytes);
+      aesKeyRawMap.set(cleanUri, rawCopy);
     }
     const existing = keyBlobMap.get(cleanUri);
     if (existing) return existing;
@@ -681,6 +764,65 @@ export function createSeekPreview(
       );
       keyBlobMap.set(cleanUri, blobUrl);
       return blobUrl;
+    } catch {
+      return null;
+    }
+  };
+
+  const resolveAesCryptoKey = async (
+    frag: Fragment,
+    signal: AbortSignal
+  ): Promise<CryptoKey | null> => {
+    const decrypt = frag.decryptdata;
+    if (!decrypt || decrypt.method !== "AES-128" || !decrypt.uri) {
+      return null;
+    }
+    if (!webCryptoAesEnabled) return null;
+    const cleanUri = String(decrypt.uri).trim();
+    if (!cleanUri) return null;
+
+    const cachedKey = aesKeyCache.get(cleanUri);
+    if (cachedKey) return cachedKey;
+
+    let rawBytes: Uint8Array | null = aesKeyRawMap.get(cleanUri) || null;
+    if (!rawBytes && decrypt.key && decrypt.key.byteLength === 16) {
+      cacheKeyBytes(cleanUri, decrypt.key);
+      rawBytes = aesKeyRawMap.get(cleanUri) || null;
+    }
+    if (!rawBytes) {
+      const frags = getActiveFragments();
+      if (frags) {
+        for (let i = 0; i < frags.length; i++) {
+          const d = frags[i]?.decryptdata;
+          if (d && d.uri === cleanUri && d.key && d.key.byteLength === 16) {
+            cacheKeyBytes(cleanUri, d.key);
+            rawBytes = aesKeyRawMap.get(cleanUri) || null;
+            break;
+          }
+        }
+      }
+    }
+    if (!rawBytes) {
+      if (!isSafeDirectUrl(cleanUri)) return null;
+      try {
+        const res = await fetch(cleanUri, { signal });
+        if (!res.ok) return null;
+        const buf = await res.arrayBuffer();
+        if (signal.aborted || buf.byteLength !== 16) return null;
+        const fetched = new Uint8Array(buf);
+        cacheKeyBytes(cleanUri, fetched);
+        rawBytes = aesKeyRawMap.get(cleanUri) || null;
+      } catch {
+        return null;
+      }
+    }
+    if (!rawBytes || signal.aborted) return null;
+    try {
+      const imported = await importAes128CbcKey(rawBytes);
+      if (!signal.aborted) {
+        aesKeyCache.set(cleanUri, imported);
+      }
+      return imported;
     } catch {
       return null;
     }
@@ -698,7 +840,10 @@ export function createSeekPreview(
       ? mainVideo.currentTime
       : 0;
     ramCache.forEach((entry, url) => {
-      if (cache.has(entry.key) || (curTime > 0 && entry.end < curTime - 2)) {
+      if (
+        cache.has(entry.key) ||
+        (curTime > 0 && entry.end < curTime - BACK_BUFFER_KEEP_SEC)
+      ) {
         removeRamEntry(url);
       }
     });
@@ -717,16 +862,24 @@ export function createSeekPreview(
     ramTotalBytes = 0;
   };
 
-  const setCacheEntry = (key: string, dataUrl: string) => {
+  const setCacheEntry = (key: string, imageUrl: string) => {
     if (cache.has(key)) {
+      const prev = cache.get(key);
       cache.delete(key);
+      if (prev && prev !== imageUrl) {
+        safeRevokeThumbnail(prev);
+      }
     } else if (cache.size >= MAX_CACHE_ENTRIES) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) {
-        cache.delete(oldest);
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const oldestVal = cache.get(oldestKey);
+        cache.delete(oldestKey);
+        if (oldestVal && oldestVal !== imageUrl) {
+          safeRevokeThumbnail(oldestVal);
+        }
       }
     }
-    cache.set(key, dataUrl);
+    cache.set(key, imageUrl);
     // Free any buffered TS payload matching this cached thumbnail immediately.
     ramCache.forEach((entry, url) => {
       if (entry.key === key) {
@@ -772,13 +925,20 @@ export function createSeekPreview(
       if (
         cache.has(q.key) ||
         !ramCache.has(q.url) ||
-        (curTime > 0 && q.frag.start + q.frag.duration < curTime - 2)
+        (curTime > 0 &&
+          q.frag.start + q.frag.duration < curTime - BACK_BUFFER_KEEP_SEC)
       ) {
         predecodeQueue.splice(i, 1);
       }
     }
+    if (predecodeQueue.length > 1) {
+      predecodeQueue.sort(
+        (a, b) =>
+          Math.abs(a.frag.start - curTime) - Math.abs(b.frag.start - curTime)
+      );
+    }
     if (predecodeQueue.length > MAX_PREDECODE_QUEUE) {
-      predecodeQueue.splice(0, predecodeQueue.length - MAX_PREDECODE_QUEUE);
+      predecodeQueue.length = MAX_PREDECODE_QUEUE;
     }
   };
 
@@ -954,10 +1114,12 @@ export function createSeekPreview(
 
     if (
       !harvestDisabled &&
+      !harvestInFlight &&
       !mainVideo.paused &&
       mainVideo.readyState >= 2 &&
       mainVideo.videoWidth > 0 &&
       mainVideo.videoHeight > 0 &&
+      shouldPredecodeFragment(frag) &&
       !cache.has(key)
     ) {
       if (!harvestCanvas || !harvestCtx) {
@@ -965,13 +1127,36 @@ export function createSeekPreview(
         harvestCtx = harvestCanvas.getContext("2d", { alpha: false });
       }
       if (harvestCanvas && harvestCtx) {
-        const res = captureVideoFrame(mainVideo, harvestCanvas, harvestCtx);
-        if (res.tainted) {
-          harvestDisabled = true;
-        } else if (res.dataUrl) {
-          setCacheEntry(key, res.dataUrl);
-          lastImageUrl = lastImageUrl || res.dataUrl;
-        }
+        harvestInFlight = true;
+        const seqAtHarvest = requestSeq;
+        const myHarvestSeq = ++harvestSeq;
+        const curFragRef = checkedFragmentsRef;
+        void captureVideoFrame(
+          mainVideo,
+          harvestCanvas,
+          harvestCtx,
+          () => destroyed || curFragRef !== checkedFragmentsRef || myHarvestSeq !== harvestSeq
+        ).then((res) => {
+          if (myHarvestSeq === harvestSeq) {
+            harvestInFlight = false;
+          }
+          if (destroyed || curFragRef !== checkedFragmentsRef || myHarvestSeq !== harvestSeq) {
+            revokePreviewBlobUrl(res.url);
+            return;
+          }
+          if (res.tainted) {
+            harvestDisabled = true;
+          } else if (res.url) {
+            if (cache.has(key)) {
+              revokePreviewBlobUrl(res.url);
+            } else {
+              setCacheEntry(key, res.url);
+              if (!lastImageUrl && seqAtHarvest === requestSeq) {
+                setLastImageUrl(res.url);
+              }
+            }
+          }
+        });
       }
     }
 
@@ -1022,6 +1207,12 @@ export function createSeekPreview(
   const abortInFlight = () => {
     requestSeq += 1;
     clearTimers();
+    if (webCodecsAbortCtrl) {
+      try {
+        webCodecsAbortCtrl.abort();
+      } catch {}
+      webCodecsAbortCtrl = null;
+    }
     activeAttemptAbort?.();
     activeAttemptAbort = null;
     inFlightKey = "";
@@ -1041,11 +1232,22 @@ export function createSeekPreview(
     revokeActiveBlob();
   };
 
+  const ensureCaptureCanvas = (): boolean => {
+    if (captureCanvas && captureCtx) return true;
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return false;
+    captureCanvas = canvas;
+    captureCtx = ctx;
+    return true;
+  };
+
   const ensureDecoder = (): boolean => {
     if (destroyed || tripped) return false;
     if (previewHls && previewVideo && captureCanvas && captureCtx) {
       return true;
     }
+    if (!ensureCaptureCanvas()) return false;
     const HlsCtor = window.Hls;
     if (!HlsCtor || !HlsCtor.isSupported()) return false;
 
@@ -1070,13 +1272,6 @@ export function createSeekPreview(
     vid.style.pointerEvents = "none";
     vid.style.zIndex = "-1";
     document.body.appendChild(vid);
-
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) {
-      vid.remove();
-      return false;
-    }
 
     const fLoader = createPreviewFragLoader(HlsCtor, {
       getRamEntry: (url) => (attemptForceFull ? null : ramCache.get(url) || null),
@@ -1136,8 +1331,17 @@ export function createSeekPreview(
 
     previewVideo = vid;
     previewHls = instance;
-    captureCanvas = canvas;
-    captureCtx = ctx;
+    return true;
+  };
+
+  const canUseWebCodecsForFrag = (frag: Fragment): boolean => {
+    if (!webCodecsEnabled) return false;
+    if (frag.initSegment?.url) return false;
+    if (/\.(?:m4s|mp4)(?:$|[?#])/i.test(frag.url)) return false;
+    const method = frag.decryptdata?.method;
+    if (method && method !== "NONE") {
+      return method === "AES-128" && webCryptoAesEnabled;
+    }
     return true;
   };
 
@@ -1150,7 +1354,7 @@ export function createSeekPreview(
     return !/\.(?:m4s|mp4)(?:$|[?#])/i.test(frag.url);
   };
 
-  const loadFragment = (
+  const loadFragmentWithHls = (
     frag: Fragment,
     key: string,
     forceFull = false,
@@ -1250,7 +1454,7 @@ export function createSeekPreview(
         return;
       }
       if (shouldRetryFull) {
-        loadFragment(frag, key, true, false);
+        loadFragmentWithHls(frag, key, true, false);
         return;
       }
       consecutiveFailures += 1;
@@ -1275,37 +1479,43 @@ export function createSeekPreview(
         cleanupAttempt();
         return;
       }
-      const res = captureVideoFrame(vid, canvas, ctx);
       cleanupAttempt();
-      if (!res.dataUrl) {
-        failAttempt();
-        return;
-      }
+      const isStale = () => destroyed || seq !== requestSeq;
+      void captureVideoFrame(vid, canvas, ctx, isStale).then((res) => {
+        if (isStale()) {
+          revokePreviewBlobUrl(res.url);
+          return;
+        }
+        if (!res.url) {
+          failAttempt();
+          return;
+        }
 
-      const wasIdle = isIdleDecoding;
-      inFlightKey = "";
-      pendingKey = "";
-      isIdleDecoding = false;
-      attemptTruncatableUrl = "";
-      attemptUsedTruncated = false;
-      try {
-        hlsInstance.stopLoad();
-        hlsInstance.detachMedia();
-      } catch {}
-      revokeActiveBlob();
+        const wasIdle = isIdleDecoding;
+        inFlightKey = "";
+        pendingKey = "";
+        isIdleDecoding = false;
+        attemptTruncatableUrl = "";
+        attemptUsedTruncated = false;
+        try {
+          hlsInstance.stopLoad();
+          hlsInstance.detachMedia();
+        } catch {}
+        revokeActiveBlob();
 
-      consecutiveFailures = 0;
-      successCount += 1;
-      setCacheEntry(key, res.dataUrl);
-      if (wasIdle) {
-        scheduleIdlePredecode(getIdlePredecodeDelayMs());
-        return;
-      }
-      lastImageUrl = res.dataUrl;
-      emitState({
-        available: true,
-        loading: false,
-        imageUrl: res.dataUrl,
+        consecutiveFailures = 0;
+        successCount += 1;
+        setCacheEntry(key, res.url);
+        if (wasIdle) {
+          scheduleIdlePredecode(getIdlePredecodeDelayMs());
+          return;
+        }
+        setLastImageUrl(res.url);
+        emitState({
+          available: true,
+          loading: false,
+          imageUrl: res.url,
+        });
       });
     };
 
@@ -1426,6 +1636,215 @@ export function createSeekPreview(
     }
   };
 
+  const loadFragment = (
+    frag: Fragment,
+    key: string,
+    forceFull = false,
+    isIdle = false
+  ) => {
+    if (destroyed || tripped || !isAvailable()) return;
+    const ramEntry = forceFull ? null : ramCache.get(frag.url) || null;
+    if (!ramEntry && mainVideo.readyState < 3) {
+      if (!isIdle) {
+        emitState({
+          available: true,
+          loading: false,
+          imageUrl: lastImageUrl,
+        });
+      }
+      return;
+    }
+
+    if (forceFull || !canUseWebCodecsForFrag(frag) || !ensureCaptureCanvas() || !captureCanvas || !captureCtx) {
+      loadFragmentWithHls(frag, key, forceFull, isIdle);
+      return;
+    }
+
+    abortInFlight();
+    const seq = ++requestSeq;
+    const ctrl = new AbortController();
+    webCodecsAbortCtrl = ctrl;
+    inFlightKey = key;
+    pendingKey = key;
+    isIdleDecoding = isIdle;
+
+    const canvas = captureCanvas;
+    const ctx = captureCtx;
+    let timedOut = false;
+
+    attemptTimer = setTimeout(() => {
+      if (seq === requestSeq && webCodecsAbortCtrl === ctrl) {
+        timedOut = true;
+        try {
+          ctrl.abort();
+        } catch {}
+      }
+    }, ATTEMPT_TIMEOUT_MS);
+
+    const finishAttempt = () => {
+      if (attemptTimer !== null) {
+        clearTimeout(attemptTimer);
+        attemptTimer = null;
+      }
+      if (webCodecsAbortCtrl === ctrl) {
+        webCodecsAbortCtrl = null;
+      }
+    };
+
+    const run = async () => {
+      const isEncrypted = frag.decryptdata?.method === "AES-128";
+      let aesKey: CryptoKey | null = null;
+      let aesIv: Uint8Array<ArrayBuffer> | null = null;
+      if (isEncrypted) {
+        aesKey = await resolveAesCryptoKey(frag, ctrl.signal);
+        if (destroyed || seq !== requestSeq) {
+          finishAttempt();
+          return;
+        }
+        if (!aesKey) {
+          const wasIdleNow = isIdleDecoding;
+          finishAttempt();
+          if (wasIdleNow && ramEntry?.truncated) {
+            inFlightKey = "";
+            pendingKey = "";
+            isIdleDecoding = false;
+            removeRamEntry(frag.url);
+            scheduleIdlePredecode(IDLE_RETRY_DELAY_MS);
+            return;
+          }
+          loadFragmentWithHls(frag, key, Boolean(ramEntry?.truncated), wasIdleNow);
+          return;
+        }
+        aesIv = buildHlsAesIv(
+          frag.decryptdata?.iv,
+          typeof frag.sn === "number" ? frag.sn : 0
+        );
+      }
+
+      const result = ramEntry
+        ? await decodePreviewFromBuffer({
+            bytes: ramEntry.bytes,
+            truncated: ramEntry.truncated,
+            aesKey,
+            aesIv,
+            canvas,
+            ctx,
+            maxWidth: PREVIEW_MAX_WIDTH,
+            maxHeight: PREVIEW_MAX_HEIGHT,
+            jpegQuality: PREVIEW_JPEG_QUALITY,
+            signal: ctrl.signal,
+          })
+        : await fetchAndDecodePreview({
+            url: frag.url,
+            aesKey,
+            aesIv,
+            canvas,
+            ctx,
+            maxWidth: PREVIEW_MAX_WIDTH,
+            maxHeight: PREVIEW_MAX_HEIGHT,
+            jpegQuality: PREVIEW_JPEG_QUALITY,
+            signal: ctrl.signal,
+          });
+
+      if (destroyed || seq !== requestSeq) {
+        if (result.status === "ok") {
+          revokePreviewBlobUrl(result.url);
+        }
+        finishAttempt();
+        return;
+      }
+
+      const wasIdleNow = isIdleDecoding;
+      finishAttempt();
+
+      if (result.status === "ok") {
+        inFlightKey = "";
+        pendingKey = "";
+        isIdleDecoding = false;
+        consecutiveFailures = 0;
+        successCount += 1;
+        setCacheEntry(key, result.url);
+        if (wasIdleNow) {
+          scheduleIdlePredecode(getIdlePredecodeDelayMs());
+          return;
+        }
+        setLastImageUrl(result.url);
+        emitState({
+          available: true,
+          loading: false,
+          imageUrl: result.url,
+        });
+        return;
+      }
+
+      if (result.status === "aborted") {
+        if (timedOut) {
+          inFlightKey = "";
+          pendingKey = "";
+          isIdleDecoding = false;
+          if (wasIdleNow) {
+            scheduleIdlePredecode(IDLE_RETRY_DELAY_MS);
+          } else {
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= 3) {
+              tripped = true;
+            }
+            emitState({
+              available: isAvailable(),
+              loading: false,
+              imageUrl: lastImageUrl,
+            });
+          }
+        }
+        return;
+      }
+
+      if (result.status === "fallback") {
+        if (wasIdleNow) {
+          inFlightKey = "";
+          pendingKey = "";
+          isIdleDecoding = false;
+          if (ramEntry?.truncated) {
+            removeRamEntry(frag.url);
+            scheduleIdlePredecode(IDLE_RETRY_DELAY_MS);
+            return;
+          }
+          loadFragmentWithHls(frag, key, false, true);
+          return;
+        }
+        loadFragmentWithHls(frag, key, Boolean(ramEntry?.truncated), false);
+        return;
+      }
+
+      // Network error or tainted source: do not double-fetch in hls.js.
+      inFlightKey = "";
+      pendingKey = "";
+      isIdleDecoding = false;
+      if (wasIdleNow) {
+        removeRamEntry(frag.url);
+        scheduleIdlePredecode(IDLE_RETRY_DELAY_MS);
+        return;
+      }
+      consecutiveFailures += 1;
+      if (
+        successCount === 0 &&
+        consecutiveFailures >= MAX_CONSECUTIVE_INITIAL_FAILURES
+      ) {
+        tripped = true;
+        teardownDecoder();
+        emitState({ available: false, loading: false, imageUrl: null });
+        return;
+      }
+      emitState({
+        available: isAvailable(),
+        loading: false,
+        imageUrl: lastImageUrl,
+      });
+    };
+
+    void run();
+  };
+
   return {
     isAvailable,
     onMainFragLoaded(frag: Fragment, payload: ArrayBuffer) {
@@ -1448,7 +1867,11 @@ export function createSeekPreview(
       if (cache.has(fragKey) || ramCache.has(frag.url)) {
         return;
       }
+      if (!shouldPredecodeFragment(frag)) {
+        return;
+      }
 
+      const isEncryptedAes = frag.decryptdata?.method === "AES-128";
       const isPlainTsCandidate =
         !frag.initSegment?.url &&
         (!frag.decryptdata?.method || frag.decryptdata.method === "NONE") &&
@@ -1456,22 +1879,35 @@ export function createSeekPreview(
 
       let copy: Uint8Array;
       let truncated = false;
-      if (isPlainTsCandidate && payload.byteLength > MAIN_CAPTURE_TS_PREFIX_BYTES) {
-        const head = new Uint8Array(
-          payload,
-          0,
-          Math.min(payload.byteLength, TS_PACKET_SIZE + 1)
-        );
-        if (
-          head.byteLength > TS_PACKET_SIZE &&
-          head[0] === TS_SYNC_BYTE &&
-          head[TS_PACKET_SIZE] === TS_SYNC_BYTE
-        ) {
-          copy = new Uint8Array(payload.slice(0, MAIN_CAPTURE_TS_PREFIX_BYTES));
-          truncated = true;
+      if (isPlainTsCandidate) {
+        const prefixTarget = webCodecsEnabled
+          ? MAIN_CAPTURE_WEBCODECS_TS_BYTES
+          : MAIN_CAPTURE_TS_PREFIX_BYTES;
+        if (payload.byteLength > prefixTarget) {
+          const head = new Uint8Array(
+            payload,
+            0,
+            Math.min(payload.byteLength, 4096 + TS_PACKET_SIZE * 3)
+          );
+          const syncOff = findTsSyncOffset(head);
+          if (syncOff >= 0) {
+            const sliceEnd = Math.min(payload.byteLength, syncOff + prefixTarget);
+            copy = new Uint8Array(payload.slice(0, sliceEnd));
+            truncated = sliceEnd < payload.byteLength;
+          } else {
+            copy = new Uint8Array(payload.slice(0));
+          }
         } else {
           copy = new Uint8Array(payload.slice(0));
         }
+      } else if (
+        isEncryptedAes &&
+        webCryptoAesEnabled &&
+        !frag.initSegment?.url &&
+        payload.byteLength > MAIN_CAPTURE_WEBCODECS_AES_BYTES
+      ) {
+        copy = new Uint8Array(payload.slice(0, MAIN_CAPTURE_WEBCODECS_AES_BYTES));
+        truncated = true;
       } else {
         copy = new Uint8Array(payload.slice(0));
       }
@@ -1504,7 +1940,7 @@ export function createSeekPreview(
       if (cached) {
         setCacheEntry(key, cached);
         abortInFlight();
-        lastImageUrl = cached;
+        setLastImageUrl(cached);
         emitState({ available: true, loading: false, imageUrl: cached });
         return;
       }
@@ -1549,7 +1985,9 @@ export function createSeekPreview(
         imageUrl: lastImageUrl,
       });
 
-      const delayMs = isRamHit ? RAM_HOVER_DEBOUNCE_MS : NET_HOVER_DEBOUNCE_MS;
+      const delayMs = isRamHit
+        ? getRamHoverDebounceMs()
+        : NET_HOVER_DEBOUNCE_MS;
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
         if (destroyed || tripped || pendingKey !== key) return;
@@ -1573,18 +2011,19 @@ export function createSeekPreview(
     reset() {
       if (destroyed) return;
       isHovering = false;
+      harvestSeq++;
+      harvestInFlight = false;
       clearIdleSchedule();
       predecodeQueue.length = 0;
       abortInFlight();
       teardownDecoder();
-      cache.clear();
+      clearThumbnailCache();
       clearRamCache();
       clearKeyBlobs();
       harvestDisabled = false;
       tripped = false;
       successCount = 0;
       consecutiveFailures = 0;
-      lastImageUrl = null;
       lastEmittedKey = "";
       checkedFragmentsRef = null;
       checkedFragmentsEligible = false;
@@ -1594,12 +2033,13 @@ export function createSeekPreview(
       if (destroyed) return;
       destroyed = true;
       isHovering = false;
+      harvestInFlight = false;
       clearIdleSchedule();
       predecodeQueue.length = 0;
       mainVideo.removeEventListener("timeupdate", onMainTimeUpdate);
       abortInFlight();
       teardownDecoder();
-      cache.clear();
+      clearThumbnailCache();
       clearRamCache();
       clearKeyBlobs();
       harvestCanvas = null;

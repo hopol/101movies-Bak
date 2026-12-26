@@ -2,6 +2,7 @@ import {
   fetchTmdb,
   fetchTrendingRegion,
   getTmdbKey,
+  isRegionalCategory,
   isValidGenreParam,
   resolveTmdbGenre,
 } from "../../../_shared/tmdb";
@@ -21,7 +22,7 @@ export const onRequestGet: PagesFunction = async (context) => {
   const catalogDb = (context.env as any)?.CATALOG_DB;
   const apiKey = getTmdbKey(context.env);
 
-  if (genreLower === "hk" || genreLower === "cn") {
+  if (isRegionalCategory(genreLower)) {
     if (!apiKey) {
       return Response.json(
         { results: [] },
@@ -49,8 +50,8 @@ export const onRequestGet: PagesFunction = async (context) => {
     } catch (err: any) {
       console.error(err);
       return Response.json(
-        { error: "Failed to fetch HK dramas from TMDB" },
-        { status: 500 }
+        { error: "Failed to fetch regional dramas from TMDB" },
+        { status: 500, headers: { "Cache-Control": "no-store" } }
       );
     }
   }
@@ -81,6 +82,9 @@ export const onRequestGet: PagesFunction = async (context) => {
     });
   } catch (err: any) {
     console.error(err);
-    return Response.json({ error: "Failed to fetch from TMDB" }, { status: 500 });
+    return Response.json(
+      { error: "Failed to fetch from TMDB" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
   }
 };

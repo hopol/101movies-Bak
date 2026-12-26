@@ -62,6 +62,9 @@ const ALLOWED_MEDIA_MIME_TYPES = new Set([
 
 const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 const MAX_KEY_BYTES = 4096;
+const TRANSIENT_MANIFEST_RETRY_STATUSES = new Set([500, 502, 503]);
+const MANIFEST_RETRY_DELAY_MS = 200;
+const MANIFEST_FAST_FAIL_MAX_MS = 3500;
 
 export function isBlockedSegmentPath(pathLower: string): boolean {
   if (pathLower.includes(".m3u8") || pathLower.endsWith(".key")) return false;
@@ -204,6 +207,11 @@ function isBlockedIpv6(host: string): boolean {
     const ipv4 = `${(w[6] >> 8) & 0xff}.${w[6] & 0xff}.${(w[7] >> 8) & 0xff}.${w[7] & 0xff}`;
     return isBlockedIpv4(ipv4);
   }
+  // IPv4-translated (::ffff:0:0:0/96)
+  if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0xffff && w[5] === 0) {
+    const ipv4 = `${(w[6] >> 8) & 0xff}.${w[6] & 0xff}.${(w[7] >> 8) & 0xff}.${w[7] & 0xff}`;
+    return isBlockedIpv4(ipv4);
+  }
   // NAT64 well-known prefix (64:ff9b::/96) embedding IPv4 in low 32 bits
   if (
     w[0] === 0x0064 &&
@@ -218,6 +226,12 @@ function isBlockedIpv6(host: string): boolean {
   }
   // NAT64 local-use prefix (64:ff9b:1::/48)
   if (w[0] === 0x0064 && w[1] === 0xff9b && w[2] === 0x0001) return true;
+  // Discard-only prefix (100::/64)
+  if (w[0] === 0x0100 && w[1] === 0 && w[2] === 0 && w[3] === 0) return true;
+  // Teredo (2001::/32)
+  if (w[0] === 0x2001 && w[1] === 0) return true;
+  // 6to4 (2002::/16)
+  if (w[0] === 0x2002) return true;
   // Unique local (fc00::/7)
   if ((w[0] & 0xfe00) === 0xfc00) return true;
   // Link-local (fe80::/10)
@@ -324,22 +338,42 @@ function isAllowedMediaMime(contentType: string): boolean {
   return ALLOWED_MEDIA_MIME_TYPES.has(mime);
 }
 
-function rewriteM3u8Lines(
+interface ProxyTargetRef {
+  key: string;
+  targetUrl: string;
+  mode: VodProxyMode;
+  isPlaylist: boolean;
+  basePrefix: string;
+}
+
+type PendingPatch =
+  | { lineIdx: number; kind: "line"; ref: ProxyTargetRef }
+  | { lineIdx: number; kind: "tag"; segments: (string | ProxyTargetRef)[] };
+
+const TAG_URI_RE = /URI="([^"]+)"/g;
+
+function rewriteM3u8LinesCore(
   cleanedText: string,
   baseUrl: URL,
   options?: {
     manifestOnly?: boolean;
     manifestOnlyEnforced?: boolean;
     reqOrigin?: string;
+    deferSigning?: boolean;
     onProxyTarget?: (
       absUrl: URL,
       mode: VodProxyMode,
       isPlaylist: boolean
     ) => string;
   }
-): string {
+): {
+  outLines: string[];
+  uniqueTargets: Map<string, { targetUrl: string; mode: VodProxyMode }>;
+  pendingPatches: PendingPatch[];
+} {
   const manifestOnly = options?.manifestOnly === true;
   const manifestOnlyEnforced = options?.manifestOnlyEnforced === true;
+  const deferSigning = options?.deferSigning === true;
   const reqIsHttps = (options?.reqOrigin || "").startsWith("https:");
   const baseOrigin = baseUrl.origin;
   const basePathname = baseUrl.pathname || "/";
@@ -352,36 +386,51 @@ function rewriteM3u8Lines(
     manifestOnly &&
     !options?.onProxyTarget &&
     (!baseIsHttp || !reqIsHttps || manifestOnlyEnforced);
-  const uriCache = new Map<string, string | null>();
+  const uriCache = new Map<string, string | ProxyTargetRef | null>();
+  const uniqueTargets = new Map<
+    string,
+    { targetUrl: string; mode: VodProxyMode }
+  >();
+  const pendingPatches: PendingPatch[] = [];
   let nextUriIsPlaylist = false;
 
   const formatProxyPath = (
     abs: URL,
     mode: VodProxyMode,
     isPlaylist: boolean
-  ): string => {
+  ): string | ProxyTargetRef => {
     if (options?.onProxyTarget) {
       return options.onProxyTarget(abs, mode, isPlaylist);
     }
-    const encoded = encodeURIComponent(abs.toString());
-    if (mode === "full") {
-      return `/api/vod/proxy?mode=full&url=${encoded}`;
+    const targetUrl = abs.toString();
+    const encoded = encodeURIComponent(targetUrl);
+    const modeParam =
+      mode === "full"
+        ? "mode=full&"
+        : isPlaylist
+        ? "mode=manifest&"
+        : "";
+    const basePrefix = `/api/vod/proxy?${modeParam}url=${encoded}`;
+    if (!deferSigning) {
+      return basePrefix;
     }
-    return isPlaylist
-      ? `/api/vod/proxy?mode=manifest&url=${encoded}`
-      : `/api/vod/proxy?url=${encoded}`;
+    const key = `${mode}\n${targetUrl}`;
+    if (!uniqueTargets.has(key)) {
+      uniqueTargets.set(key, { targetUrl, mode });
+    }
+    return { key, targetUrl, mode, isPlaylist, basePrefix };
   };
 
   const rewriteUri = (
     rawUri: string,
     forcePlaylist: boolean,
     isKeyTag = false
-  ): string | null => {
+  ): string | ProxyTargetRef | null => {
     const cacheKey = `${forcePlaylist ? 1 : 0}|${isKeyTag ? 1 : 0}|${rawUri}`;
     if (uriCache.has(cacheKey)) {
       return uriCache.get(cacheKey)!;
     }
-    let out: string | null = null;
+    let out: string | ProxyTargetRef | null = null;
     if (canFastPathDirectSeg && !forcePlaylist && !isKeyTag) {
       const firstCh = rawUri.charCodeAt(0);
       if (
@@ -390,8 +439,11 @@ function rewriteM3u8Lines(
         firstCh !== 63 && // '?'
         rawUri.indexOf("://") === -1 &&
         rawUri.indexOf("..") === -1 &&
+        rawUri.indexOf("/.") === -1 &&
         rawUri.indexOf("\\") === -1 &&
         rawUri.indexOf("#") === -1 &&
+        rawUri.indexOf(" ") === -1 &&
+        rawUri.indexOf("\t") === -1 &&
         !/\.m3u8(\?|$)/i.test(rawUri)
       ) {
         out = baseDirUrl + rawUri;
@@ -428,29 +480,82 @@ function rewriteM3u8Lines(
     return out;
   };
 
-  return cleanedText
-    .split(/\r?\n/)
-    .map((line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return line;
-      if (trimmed.startsWith("#")) {
-        if (/^#EXT-X-STREAM-INF\b/i.test(trimmed)) {
-          nextUriIsPlaylist = true;
-        }
-        const forcePlaylistTag = /^#EXT-X-(?:I-FRAME-STREAM-INF|MEDIA)\b/i.test(
-          trimmed
-        );
-        const isKeyTag = /^#EXT-X-KEY\b/i.test(trimmed);
-        return trimmed.replace(/URI="([^"]+)"/g, (_, uri) => {
-          const rewritten = rewriteUri(uri, forcePlaylistTag, isKeyTag);
-          return rewritten !== null ? `URI="${rewritten}"` : `URI="${uri}"`;
-        });
+  const lines = cleanedText.split(/\r?\n/);
+  const outLines = new Array<string>(lines.length);
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) {
+      outLines[i] = line;
+      continue;
+    }
+    if (trimmed.charCodeAt(0) === 35 /* '#' */) {
+      if (/^#EXT-X-STREAM-INF\b/i.test(trimmed)) {
+        nextUriIsPlaylist = true;
       }
-      const rewritten = rewriteUri(trimmed, nextUriIsPlaylist, false);
-      nextUriIsPlaylist = false;
-      return rewritten !== null ? rewritten : line;
-    })
-    .join("\n");
+      if (!trimmed.includes('URI="')) {
+        outLines[i] = trimmed;
+        continue;
+      }
+      const forcePlaylistTag = /^#EXT-X-(?:I-FRAME-STREAM-INF|MEDIA)\b/i.test(
+        trimmed
+      );
+      const isKeyTag = /^#EXT-X-KEY\b/i.test(trimmed);
+      if (!deferSigning) {
+        outLines[i] = trimmed.replace(TAG_URI_RE, (_, uri) => {
+          const rewritten = rewriteUri(uri, forcePlaylistTag, isKeyTag);
+          return typeof rewritten === "string"
+            ? `URI="${rewritten}"`
+            : `URI="${uri}"`;
+        });
+        continue;
+      }
+      TAG_URI_RE.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      let lastIndex = 0;
+      let hasRef = false;
+      let plainBuf = "";
+      let segments: (string | ProxyTargetRef)[] | null = null;
+      while ((match = TAG_URI_RE.exec(trimmed)) !== null) {
+        const prefix = trimmed.slice(lastIndex, match.index) + 'URI="';
+        const rawUri = match[1];
+        const rewritten = rewriteUri(rawUri, forcePlaylistTag, isKeyTag);
+        if (rewritten !== null && typeof rewritten !== "string") {
+          hasRef = true;
+          if (!segments) segments = [];
+          segments.push(plainBuf + prefix);
+          segments.push(rewritten);
+          plainBuf = '"';
+        } else {
+          plainBuf += prefix + (rewritten !== null ? rewritten : rawUri) + '"';
+        }
+        lastIndex = match.index + match[0].length;
+      }
+      plainBuf += trimmed.slice(lastIndex);
+      if (hasRef && segments) {
+        if (plainBuf) segments.push(plainBuf);
+        pendingPatches.push({ lineIdx: i, kind: "tag", segments });
+        outLines[i] = "";
+      } else {
+        outLines[i] = plainBuf;
+      }
+      continue;
+    }
+
+    const rewritten = rewriteUri(trimmed, nextUriIsPlaylist, false);
+    nextUriIsPlaylist = false;
+    if (rewritten === null) {
+      outLines[i] = line;
+    } else if (typeof rewritten === "string") {
+      outLines[i] = rewritten;
+    } else {
+      pendingPatches.push({ lineIdx: i, kind: "line", ref: rewritten });
+      outLines[i] = "";
+    }
+  }
+
+  return { outLines, uniqueTargets, pendingPatches };
 }
 
 export function rewriteM3u8Playlist(
@@ -468,7 +573,7 @@ export function rewriteM3u8Playlist(
   }
 ): string {
   const cleaned = stripM3u8Ads(text, baseUrl.toString()).content;
-  return rewriteM3u8Lines(cleaned, baseUrl, {
+  return rewriteM3u8LinesCore(cleaned, baseUrl, {
     manifestOnly: options?.manifestOnly,
     manifestOnlyEnforced: options?.manifestOnlyEnforced,
     reqOrigin: options?.reqOrigin,
@@ -476,7 +581,7 @@ export function rewriteM3u8Playlist(
       ? (abs, mode, isPlaylist) =>
           options.signRewrittenPath!(abs, mode, isPlaylist)
       : undefined,
-  });
+  }).outLines.join("\n");
 }
 
 export async function rewriteAndSignM3u8Playlist(
@@ -498,65 +603,56 @@ export async function rewriteAndSignM3u8Playlist(
     });
   }
 
-  const signer = await createVodProxySigner(secret);
   const cleaned = stripM3u8Ads(text, baseUrl.toString()).content;
-  if (!signer) {
-    return rewriteM3u8Lines(cleaned, baseUrl, {
+  const { outLines, uniqueTargets, pendingPatches } = rewriteM3u8LinesCore(
+    cleaned,
+    baseUrl,
+    {
       manifestOnly: options?.manifestOnly,
       manifestOnlyEnforced: options?.manifestOnlyEnforced,
       reqOrigin: options?.reqOrigin,
-    });
+      deferSigning: true,
+    }
+  );
+
+  if (pendingPatches.length === 0) {
+    return outLines.join("\n");
   }
 
-  const uniqueTargets = new Map<
-    string,
-    { targetUrl: string; mode: VodProxyMode }
-  >();
-  if (options?.manifestOnly && options?.manifestOnlyEnforced) {
-    // Single-pass optimization for manifestOnlyEnforced: common HTTPS media playlists have zero proxy targets
-    const unsignedText = rewriteM3u8Lines(cleaned, baseUrl, {
-      manifestOnly: options?.manifestOnly,
-      manifestOnlyEnforced: options?.manifestOnlyEnforced,
-      reqOrigin: options?.reqOrigin,
-    });
-    if (!unsignedText.includes("/api/vod/proxy?")) {
-      return unsignedText;
+  const signer = await createVodProxySigner(secret);
+  const authMap = new Map<string, string>();
+  if (signer) {
+    await Promise.all(
+      Array.from(uniqueTargets.entries()).map(async ([key, item]) => {
+        authMap.set(
+          key,
+          await signer.signExactAuthQuery(item.targetUrl, item.mode)
+        );
+      })
+    );
+  }
+
+  const resolveRef = (ref: ProxyTargetRef): string => {
+    if (!signer) return ref.basePrefix;
+    const auth = authMap.get(ref.key) || "";
+    return `${ref.basePrefix}&${auth}`;
+  };
+
+  for (let i = 0; i < pendingPatches.length; i++) {
+    const patch = pendingPatches[i];
+    if (patch.kind === "line") {
+      outLines[patch.lineIdx] = resolveRef(patch.ref);
+    } else {
+      let rebuilt = "";
+      for (let j = 0; j < patch.segments.length; j++) {
+        const seg = patch.segments[j];
+        rebuilt += typeof seg === "string" ? seg : resolveRef(seg);
+      }
+      outLines[patch.lineIdx] = rebuilt;
     }
   }
-  rewriteM3u8Lines(cleaned, baseUrl, {
-    manifestOnly: options?.manifestOnly,
-    manifestOnlyEnforced: options?.manifestOnlyEnforced,
-    reqOrigin: options?.reqOrigin,
-    onProxyTarget: (abs, mode) => {
-      const targetUrl = abs.toString();
-      uniqueTargets.set(`${mode}\n${targetUrl}`, { targetUrl, mode });
-      return "";
-    },
-  });
 
-  const authMap = new Map<string, string>();
-  for (const [key, item] of uniqueTargets) {
-    authMap.set(key, await signer.signExactAuthQuery(item.targetUrl, item.mode));
-  }
-
-  return rewriteM3u8Lines(cleaned, baseUrl, {
-    manifestOnly: options?.manifestOnly,
-    manifestOnlyEnforced: options?.manifestOnlyEnforced,
-    reqOrigin: options?.reqOrigin,
-    onProxyTarget: (abs, mode, isPlaylist) => {
-      const targetUrl = abs.toString();
-      const auth = authMap.get(`${mode}\n${targetUrl}`) || "";
-      const modeParam =
-        mode === "full"
-          ? "mode=full&"
-          : isPlaylist
-          ? "mode=manifest&"
-          : "";
-      return `/api/vod/proxy?${modeParam}url=${encodeURIComponent(
-        targetUrl
-      )}&${auth}`;
-    },
-  });
+  return outLines.join("\n");
 }
 
 function isImmutableMediaSegmentPath(pathLower: string): boolean {
@@ -590,11 +686,13 @@ export async function fetchWithSafeRedirects(
 ): Promise<{ response: Response; finalUrl: URL }> {
   let currentUrl = initialUrl;
 
+  const deadline = Date.now() + timeoutMs;
   for (let hop = 0; hop <= maxRedirects; hop++) {
+    const remainingMs = Math.max(100, deadline - Date.now());
     const res = await fetch(currentUrl.toString(), {
       headers,
       redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(remainingMs),
     });
 
     if (
@@ -653,9 +751,11 @@ export interface VodProxyRequestOptions {
 export async function handleVodProxyRequest(
   opts: VodProxyRequestOptions
 ): Promise<Response> {
-  const corsHeaders = buildProxyCorsHeaders(
-    opts.allowedCorsOrigin || opts.reqOrigin
-  );
+  const corsHeaders = {
+    ...buildProxyCorsHeaders(opts.allowedCorsOrigin || opts.reqOrigin),
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+  };
   const effectiveMode: "full" | "manifest" =
     !opts.manifestOnlyEnforced && opts.mode === "full" ? "full" : "manifest";
   const validation = validateProxyTargetUrl(opts.targetUrl);
@@ -688,11 +788,35 @@ export async function handleVodProxyRequest(
       upstreamHeaders["Range"] = opts.rangeHeader;
     }
 
+    const timeoutMs = opts.timeoutMs ?? 10000;
+    const fetchStartMs = Date.now();
     let { response: upstream, finalUrl } = await fetchWithSafeRedirects(
       validation.url,
       upstreamHeaders,
-      opts.timeoutMs ?? 10000
+      timeoutMs
     );
+
+    // Retry once on fast (<3.5s) 500/502/503 M3U8 manifest fetches so transient upstream blips don't push
+    // iOS native HLS onto unfiltered direct playback; never retry timeouts so dead CDNs still fail over fast.
+    if (
+      !upstream.ok &&
+      TRANSIENT_MANIFEST_RETRY_STATUSES.has(upstream.status) &&
+      (initialPathLower.includes(".m3u8") ||
+        finalUrl.pathname.toLowerCase().includes(".m3u8")) &&
+      Date.now() - fetchStartMs < MANIFEST_FAST_FAIL_MAX_MS
+    ) {
+      try {
+        await upstream.body?.cancel();
+      } catch {}
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, MANIFEST_RETRY_DELAY_MS)
+      );
+      ({ response: upstream, finalUrl } = await fetchWithSafeRedirects(
+        validation.url,
+        upstreamHeaders,
+        Math.min(timeoutMs, 6000)
+      ));
+    }
 
     if (!upstream.ok) {
       try {
@@ -839,7 +963,7 @@ export async function handleVodProxyRequest(
       }
 
       const responseHeaders = new Headers(corsHeaders);
-      if (contentType) responseHeaders.set("Content-Type", contentType);
+      responseHeaders.set("Content-Type", "application/octet-stream");
       responseHeaders.set("Content-Length", String(buf.byteLength));
       if (
         upstream.status === 200 &&
@@ -897,7 +1021,7 @@ export async function handleVodProxyRequest(
           });
         }
         const keyHeaders = new Headers(corsHeaders);
-        if (contentType) keyHeaders.set("Content-Type", contentType);
+        keyHeaders.set("Content-Type", "application/octet-stream");
         keyHeaders.set("Content-Length", String(keyBuf.byteLength));
         if (upstream.status === 200) {
           keyHeaders.set("Cache-Control", "public, max-age=3600");
@@ -1015,7 +1139,7 @@ export async function handleVodProxyRequest(
         });
       }
       const keyHeaders = new Headers(corsHeaders);
-      if (contentType) keyHeaders.set("Content-Type", contentType);
+      keyHeaders.set("Content-Type", "application/octet-stream");
       keyHeaders.set("Content-Length", String(fullBuf.byteLength));
       if (upstream.status === 200) {
         keyHeaders.set("Cache-Control", "public, max-age=3600");
@@ -1056,7 +1180,7 @@ export async function handleVodProxyRequest(
         headers: corsHeaders,
       });
     }
-    return new Response(err?.message || "Proxy fetch failed", {
+    return new Response("Upstream proxy error", {
       status: 502,
       headers: corsHeaders,
     });

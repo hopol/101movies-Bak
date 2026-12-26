@@ -116,11 +116,21 @@ function getItemKey(item: MediaItem): string {
   return `${resolveItemType(item)}_${String(item.id)}`;
 }
 
+const TMDB_IMAGE_PATH_RE = /^\/[A-Za-z0-9/_.-]{1,128}$/;
+
+function sanitizeTmdbImagePath(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return TMDB_IMAGE_PATH_RE.test(trimmed) ? trimmed : null;
+}
+
 function sanitizeWatchProgress(raw: unknown): WatchProgress | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const wp = raw as Record<string, unknown>;
   const clean: WatchProgress = {};
-  if (typeof wp.sourceId === "string" && wp.sourceId) clean.sourceId = wp.sourceId;
+  if (typeof wp.sourceId === "string" && wp.sourceId) {
+    clean.sourceId = wp.sourceId.slice(0, 120);
+  }
   if (typeof wp.seasonNumber === "number" && Number.isFinite(wp.seasonNumber)) {
     clean.seasonNumber = wp.seasonNumber;
   }
@@ -131,7 +141,7 @@ function sanitizeWatchProgress(raw: unknown): WatchProgress | undefined {
     clean.episodeIndex = wp.episodeIndex;
   }
   if (typeof wp.episodeLabel === "string" && wp.episodeLabel) {
-    clean.episodeLabel = wp.episodeLabel;
+    clean.episodeLabel = wp.episodeLabel.slice(0, 120);
   }
   if (typeof wp.currentTime === "number" && Number.isFinite(wp.currentTime)) {
     clean.currentTime = wp.currentTime;
@@ -174,9 +184,9 @@ function sanitizeMediaItem(raw: unknown): MediaItem | null {
 
   const clean: MediaItem = {
     id: idNum,
-    poster_path: typeof r.poster_path === "string" ? r.poster_path : null,
-    backdrop_path: typeof r.backdrop_path === "string" ? r.backdrop_path : null,
-    overview: typeof r.overview === "string" ? r.overview : "",
+    poster_path: sanitizeTmdbImagePath(r.poster_path),
+    backdrop_path: sanitizeTmdbImagePath(r.backdrop_path),
+    overview: typeof r.overview === "string" ? r.overview.slice(0, 2000) : "",
     vote_average:
       typeof r.vote_average === "number" && Number.isFinite(r.vote_average)
         ? r.vote_average
@@ -184,15 +194,15 @@ function sanitizeMediaItem(raw: unknown): MediaItem | null {
     media_type: mediaType,
   };
 
-  if (typeof r.title === "string") clean.title = r.title;
-  if (typeof r.name === "string") clean.name = r.name;
-  if (typeof r.en_title === "string") clean.en_title = r.en_title;
-  if (typeof r.zh_title === "string") clean.zh_title = r.zh_title;
+  if (typeof r.title === "string") clean.title = r.title.slice(0, 300);
+  if (typeof r.name === "string") clean.name = r.name.slice(0, 300);
+  if (typeof r.en_title === "string") clean.en_title = r.en_title.slice(0, 300);
+  if (typeof r.zh_title === "string") clean.zh_title = r.zh_title.slice(0, 300);
   if (typeof r.is_chinese_origin === "boolean") {
     clean.is_chinese_origin = r.is_chinese_origin;
   }
-  if (typeof r.release_date === "string") clean.release_date = r.release_date;
-  if (typeof r.first_air_date === "string") clean.first_air_date = r.first_air_date;
+  if (typeof r.release_date === "string") clean.release_date = r.release_date.slice(0, 32);
+  if (typeof r.first_air_date === "string") clean.first_air_date = r.first_air_date.slice(0, 32);
 
   const wp = sanitizeWatchProgress(r.watchProgress);
   if (wp) clean.watchProgress = wp;
@@ -359,7 +369,12 @@ async function dbGetGroup(
 async function dbUpsertGroup(env: SyncEnv, row: SyncGroupRow): Promise<void> {
   const db = resolveSyncDb(env);
   if (!db) {
-    getMemoryStore().groups.set(row.group_id, row);
+    const store = getMemoryStore();
+    const existing = store.groups.get(row.group_id);
+    store.groups.set(row.group_id, {
+      ...row,
+      paired: existing ? (existing.paired || row.paired ? 1 : 0) : row.paired,
+    });
     return;
   }
   await db
@@ -369,11 +384,49 @@ async function dbUpsertGroup(env: SyncEnv, row: SyncGroupRow): Promise<void> {
      ON CONFLICT(group_id) DO UPDATE SET
        history_json = excluded.history_json,
        saved_json = excluded.saved_json,
-       paired = excluded.paired,
+       paired = MAX(sync_groups.paired, excluded.paired),
        updated_at = excluded.updated_at`
     )
     .bind(row.group_id, row.history_json, row.saved_json, row.paired, row.updated_at)
     .run();
+}
+
+async function dbUpdateGroupOptimistic(
+  env: SyncEnv,
+  row: SyncGroupRow,
+  expectedUpdatedAt: number
+): Promise<boolean> {
+  const db = resolveSyncDb(env);
+  if (!db) {
+    const store = getMemoryStore();
+    const existing = store.groups.get(row.group_id);
+    if (!existing || existing.updated_at !== expectedUpdatedAt) return false;
+    store.groups.set(row.group_id, {
+      ...row,
+      paired: existing.paired || row.paired ? 1 : 0,
+    });
+    return true;
+  }
+  const updated = await db
+    .prepare(
+      `UPDATE sync_groups
+       SET history_json = ?,
+           saved_json = ?,
+           paired = MAX(paired, ?),
+           updated_at = ?
+       WHERE group_id = ? AND updated_at = ?
+       RETURNING updated_at`
+    )
+    .bind(
+      row.history_json,
+      row.saved_json,
+      row.paired,
+      row.updated_at,
+      row.group_id,
+      expectedUpdatedAt
+    )
+    .first<{ updated_at: number }>();
+  return Boolean(updated);
 }
 
 async function dbDeleteExpiredCodes(env: SyncEnv, now: number): Promise<void> {
@@ -579,11 +632,45 @@ export async function readSyncJsonBody(
       return { ok: false, status: 413, error: "Payload too large" };
     }
   }
-  const text = await request.text().catch(() => "");
-  if (text.length > maxBytes) {
-    return { ok: false, status: 413, error: "Payload too large" };
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const text = await request.text().catch(() => "");
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      return { ok: false, status: 413, error: "Payload too large" };
+    }
+    if (!text) return { ok: true, body: {} };
+    try {
+      return { ok: true, body: JSON.parse(text) };
+    } catch {
+      return { ok: true, body: {} };
+    }
   }
-  if (!text) return { ok: true, body: {} };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, status: 413, error: "Payload too large" };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => {});
+    return { ok: true, body: {} };
+  }
+  if (total === 0) return { ok: true, body: {} };
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  const text = new TextDecoder("utf-8").decode(merged);
   try {
     return { ok: true, body: JSON.parse(text) };
   } catch {
@@ -716,7 +803,41 @@ export async function handleCreateSyncCode(
     !payloadUnchanged ||
     (!renewedRow && !reuseExisting && (!prevRow || prevRow.paired === 0))
   ) {
-    await dbUpsertGroup(env, row);
+    if (prevRow) {
+      let curPrev: SyncGroupRow | null = prevRow;
+      for (let attempt = 0; attempt < 3 && curPrev; attempt++) {
+        const mergedH = mergeHistoryItems(
+          parseStoredList(curPrev.history_json, MAX_HISTORY_ITEMS),
+          incomingHistory
+        );
+        const mergedS = mergeSavedItems(
+          parseStoredList(curPrev.saved_json, MAX_SAVED_ITEMS),
+          incomingSaved
+        );
+        const nextRow: SyncGroupRow = {
+          group_id: curPrev.group_id,
+          history_json: JSON.stringify(mergedH),
+          saved_json: JSON.stringify(mergedS),
+          paired: curPrev.paired,
+          updated_at: Math.max(Date.now(), curPrev.updated_at + 1),
+        };
+        if (await dbUpdateGroupOptimistic(env, nextRow, curPrev.updated_at)) {
+          row = nextRow;
+          break;
+        }
+        curPrev = await dbGetGroup(env, curPrev.group_id);
+        if (attempt === 2 && curPrev) {
+          row = {
+            ...nextRow,
+            paired: Math.max(curPrev.paired, nextRow.paired),
+            updated_at: Math.max(Date.now(), curPrev.updated_at + 1),
+          };
+          await dbUpsertGroup(env, row);
+        }
+      }
+    } else {
+      await dbUpsertGroup(env, row);
+    }
   }
 
   let code: string;
@@ -769,7 +890,10 @@ export async function handlePairSyncCode(
     };
   }
 
-  const targetRow = await dbGetGroup(env, codeRow.group_id);
+  const incomingHistory = sanitizeMediaList(body.history, MAX_HISTORY_ITEMS);
+  const incomingSaved = sanitizeMediaList(body.saved, MAX_SAVED_ITEMS);
+
+  let targetRow: SyncGroupRow | null = await dbGetGroup(env, codeRow.group_id);
   if (!targetRow) {
     return {
       status: 404,
@@ -777,33 +901,43 @@ export async function handlePairSyncCode(
     };
   }
 
-  const existingHistory = parseStoredList(targetRow.history_json, MAX_HISTORY_ITEMS);
-  const existingSaved = parseStoredList(targetRow.saved_json, MAX_SAVED_ITEMS);
-  const incomingHistory = sanitizeMediaList(body.history, MAX_HISTORY_ITEMS);
-  const incomingSaved = sanitizeMediaList(body.saved, MAX_SAVED_ITEMS);
-
-  const mergedHistory = mergeHistoryItems(existingHistory, incomingHistory);
-  const mergedSaved = mergeSavedItems(existingSaved, incomingSaved);
-
-  const updatedRow: SyncGroupRow = {
-    group_id: targetRow.group_id,
-    history_json: JSON.stringify(mergedHistory),
-    saved_json: JSON.stringify(mergedSaved),
-    paired: 1,
-    updated_at: now,
-  };
-
-  await dbUpsertGroup(env, updatedRow);
+  let mergedHistory: MediaItem[] = [];
+  let mergedSaved: MediaItem[] = [];
+  let finalUpdatedAt = now;
+  for (let attempt = 0; attempt < 3 && targetRow; attempt++) {
+    const existingHistory = parseStoredList(targetRow.history_json, MAX_HISTORY_ITEMS);
+    const existingSaved = parseStoredList(targetRow.saved_json, MAX_SAVED_ITEMS);
+    mergedHistory = mergeHistoryItems(existingHistory, incomingHistory);
+    mergedSaved = mergeSavedItems(existingSaved, incomingSaved);
+    finalUpdatedAt = Math.max(Date.now(), targetRow.updated_at + 1);
+    const updatedRow: SyncGroupRow = {
+      group_id: targetRow.group_id,
+      history_json: JSON.stringify(mergedHistory),
+      saved_json: JSON.stringify(mergedSaved),
+      paired: 1,
+      updated_at: finalUpdatedAt,
+    };
+    if (await dbUpdateGroupOptimistic(env, updatedRow, targetRow.updated_at)) {
+      break;
+    }
+    targetRow = await dbGetGroup(env, codeRow.group_id);
+    if (attempt === 2 && targetRow) {
+      await dbUpsertGroup(env, {
+        ...updatedRow,
+        updated_at: Math.max(Date.now(), targetRow.updated_at + 1),
+      });
+    }
+  }
 
   return {
     status: 200,
     body: {
       ok: true,
-      groupId: updatedRow.group_id,
+      groupId: codeRow.group_id,
       paired: true,
       history: mergedHistory,
       saved: mergedSaved,
-      updatedAt: now,
+      updatedAt: finalUpdatedAt,
     },
   };
 }
@@ -877,70 +1011,100 @@ export async function handleUpdateSyncState(
     return { status: 400, body: { ok: false, error: "Invalid or missing groupId" } };
   }
 
-  const row = await dbGetGroup(env, groupId);
+  let row = await dbGetGroup(env, groupId);
   if (!row) {
     return { status: 404, body: { ok: false, error: "Sync group not found" } };
   }
 
-  let nextHistory = parseStoredList(row.history_json, MAX_HISTORY_ITEMS);
-  let nextSaved = parseStoredList(row.saved_json, MAX_SAVED_ITEMS);
+  const incomingHistory =
+    body.history !== undefined
+      ? sanitizeMediaList(body.history, MAX_HISTORY_ITEMS)
+      : undefined;
+  const incomingSaved =
+    body.saved !== undefined
+      ? sanitizeMediaList(body.saved, MAX_SAVED_ITEMS)
+      : undefined;
 
-  if (body.history !== undefined) {
-    const incoming = sanitizeMediaList(body.history, MAX_HISTORY_ITEMS);
-    nextHistory =
-      body.historyMode === "replace"
-        ? incoming
-        : mergeHistoryItems(nextHistory, incoming);
-  }
+  let nextHistory: MediaItem[] = [];
+  let nextSaved: MediaItem[] = [];
+  let finalRow: SyncGroupRow = row;
 
-  if (body.saved !== undefined) {
-    const incoming = sanitizeMediaList(body.saved, MAX_SAVED_ITEMS);
-    nextSaved =
-      body.savedMode === "replace"
-        ? incoming
-        : mergeSavedItems(incoming, nextSaved);
-  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    nextHistory = parseStoredList(row.history_json, MAX_HISTORY_ITEMS);
+    nextSaved = parseStoredList(row.saved_json, MAX_SAVED_ITEMS);
 
-  const nextHistoryJson = JSON.stringify(nextHistory);
-  const nextSavedJson = JSON.stringify(nextSaved);
+    if (incomingHistory !== undefined) {
+      nextHistory =
+        body.historyMode === "replace"
+          ? incomingHistory
+          : mergeHistoryItems(nextHistory, incomingHistory);
+    }
 
-  if (
-    row.history_json === nextHistoryJson &&
-    row.saved_json === nextSavedJson
-  ) {
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        groupId: row.group_id,
-        paired: Boolean(row.paired),
-        history: nextHistory,
-        saved: nextSaved,
-        updatedAt: row.updated_at,
-      },
+    if (incomingSaved !== undefined) {
+      nextSaved =
+        body.savedMode === "replace"
+          ? incomingSaved
+          : mergeSavedItems(incomingSaved, nextSaved);
+    }
+
+    const nextHistoryJson = JSON.stringify(nextHistory);
+    const nextSavedJson = JSON.stringify(nextSaved);
+
+    if (
+      row.history_json === nextHistoryJson &&
+      row.saved_json === nextSavedJson
+    ) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          groupId: row.group_id,
+          paired: Boolean(row.paired),
+          history: nextHistory,
+          saved: nextSaved,
+          updatedAt: row.updated_at,
+        },
+      };
+    }
+
+    const updatedRow: SyncGroupRow = {
+      group_id: row.group_id,
+      history_json: nextHistoryJson,
+      saved_json: nextSavedJson,
+      paired: row.paired,
+      updated_at: Math.max(Date.now(), row.updated_at + 1),
     };
+
+    const ok = await dbUpdateGroupOptimistic(env, updatedRow, row.updated_at);
+    if (ok) {
+      finalRow = updatedRow;
+      break;
+    }
+
+    const refreshed = await dbGetGroup(env, groupId);
+    if (!refreshed) {
+      return { status: 404, body: { ok: false, error: "Sync group not found" } };
+    }
+    row = refreshed;
+    if (attempt === 2) {
+      finalRow = {
+        ...updatedRow,
+        paired: Math.max(refreshed.paired, updatedRow.paired),
+        updated_at: Math.max(Date.now(), refreshed.updated_at + 1),
+      };
+      await dbUpsertGroup(env, finalRow);
+    }
   }
-
-  const now = Date.now();
-  const updatedRow: SyncGroupRow = {
-    group_id: row.group_id,
-    history_json: nextHistoryJson,
-    saved_json: nextSavedJson,
-    paired: row.paired,
-    updated_at: now,
-  };
-
-  await dbUpsertGroup(env, updatedRow);
 
   return {
     status: 200,
     body: {
       ok: true,
-      groupId: updatedRow.group_id,
-      paired: Boolean(updatedRow.paired),
+      groupId: finalRow.group_id,
+      paired: Boolean(finalRow.paired),
       history: nextHistory,
       saved: nextSaved,
-      updatedAt: now,
+      updatedAt: finalRow.updated_at,
     },
   };
 }

@@ -185,6 +185,8 @@ export function openDomainMoveModal(
     (e: KeyboardEvent) => {
       if (
         e.key === "Escape" ||
+        e.key === "BrowserBack" ||
+        e.key === "GoBack" ||
         e.keyCode === 10009 ||
         e.key === "XF86Back"
       ) {
@@ -193,7 +195,7 @@ export function openDomainMoveModal(
         handleClose();
       }
     },
-    { signal }
+    { capture: true, signal }
   );
 
   requestAnimationFrame(() => {

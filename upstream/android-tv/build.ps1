@@ -90,23 +90,35 @@ if (-not $DebugBuild -and (Test-Path $LocalAndroidEnv)) {
   $kv = @{}
   foreach ($line in Get-Content $LocalAndroidEnv) {
     if ($line -match '^\s*([A-Z0-9_]+)\s*=\s*(.+?)\s*$') {
-      $kv[$matches[1]] = $matches[2]
+      $val = $matches[2].Trim()
+      if (($val.StartsWith('"') -and $val.EndsWith('"')) -or ($val.StartsWith("'") -and $val.EndsWith("'"))) {
+        if ($val.Length -ge 2) { $val = $val.Substring(1, $val.Length - 2) }
+      }
+      $kv[$matches[1]] = $val
     }
   }
   if ($kv["ANDROID_KEYSTORE_PATH"]) {
-    $candidateJks = Join-Path $RepoRoot $kv["ANDROID_KEYSTORE_PATH"]
-    if (Test-Path $candidateJks) {
+    $rawJks = $kv["ANDROID_KEYSTORE_PATH"]
+    $candidateJks = if ([System.IO.Path]::IsPathRooted($rawJks)) { $rawJks } else { Join-Path $RepoRoot $rawJks }
+    if (
+      (Test-Path $candidateJks) -and
+      $kv["ANDROID_KEYSTORE_ALIAS"] -and
+      $kv["ANDROID_KEYSTORE_PASS"] -and
+      $kv["ANDROID_KEY_PASS"]
+    ) {
       $KeystorePath = $candidateJks
       $KeyAlias = $kv["ANDROID_KEYSTORE_ALIAS"]
       $KeystorePass = $kv["ANDROID_KEYSTORE_PASS"]
       $KeyPass = $kv["ANDROID_KEY_PASS"]
       $IsReleaseSigned = $true
+    } else {
+      Write-Warning "Release keystore entry in .local/.env.android is incomplete or missing; falling back to debug keystore"
     }
   }
 }
 
 if (-not $KeystorePath) {
-  $KeystorePath = Join-Path $BuildDir "debug.keystore"
+  $KeystorePath = Join-Path $env:TEMP "101movies-tv-debug.keystore"
   if (-not (Test-Path $KeystorePath)) {
     & $Keytool -genkeypair -keystore $KeystorePath -alias $KeyAlias -keyalg RSA -keysize 2048 -validity 3650 -storepass $KeystorePass -keypass $KeyPass -dname "CN=Android Debug,O=Android,C=US" | Out-Null
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -116,8 +128,17 @@ if (-not $KeystorePath) {
 $OutName = if ($DebugBuild -or -not $IsReleaseSigned) { "101movies-tv-debug.apk" } else { "101movies-tv-release.apk" }
 $FinalApk = Join-Path $BuildDir $OutName
 
-& $ApkSigner sign --ks $KeystorePath --ks-key-alias $KeyAlias --ks-pass "pass:$KeystorePass" --key-pass "pass:$KeyPass" --out $FinalApk $AlignedApk
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$prevKsPass = $env:APKSIGNER_KS_PASS
+$prevKeyPass = $env:APKSIGNER_KEY_PASS
+try {
+  $env:APKSIGNER_KS_PASS = $KeystorePass
+  $env:APKSIGNER_KEY_PASS = $KeyPass
+  & $ApkSigner sign --ks $KeystorePath --ks-key-alias $KeyAlias --ks-pass "env:APKSIGNER_KS_PASS" --key-pass "env:APKSIGNER_KEY_PASS" --out $FinalApk $AlignedApk
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally {
+  $env:APKSIGNER_KS_PASS = $prevKsPass
+  $env:APKSIGNER_KEY_PASS = $prevKeyPass
+}
 
 & $ApkSigner verify --verbose $FinalApk
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -44,7 +44,15 @@ function matchAndMount(pathname: string): boolean {
   const playerMatch = pathname.match(/^\/player\/(movie|tv)\/([^/]+)$/);
   if (playerMatch) {
     const type = playerMatch[1] as "movie" | "tv";
-    const id = decodeURIComponent(playerMatch[2]);
+    let id = "";
+    try {
+      id = decodeURIComponent(playerMatch[2]).trim();
+    } catch {
+      return false;
+    }
+    if (!/^\d+$/.test(id)) {
+      return false;
+    }
     activeView = mountPlayer(stageContainer, { type, id }, navigate);
     return true;
   }

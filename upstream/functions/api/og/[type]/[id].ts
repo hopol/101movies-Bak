@@ -19,6 +19,7 @@ async function loadWorkerFonts(
       ? await assets.fetch(url)
       : await fetch(url);
   if (!boldRes.ok) {
+    await boldRes.body?.cancel().catch(() => {});
     throw new Error("Failed to load bundled OG font from ASSETS");
   }
 
@@ -79,7 +80,19 @@ export const onRequestGet: PagesFunction = async (context) => {
         defaultFontFamily: "Poppins",
       },
     });
-    const pngBytes = resvg.render().asPng();
+    let pngBytes: Uint8Array;
+    let rendered: ReturnType<typeof resvg.render> | null = null;
+    try {
+      rendered = resvg.render();
+      pngBytes = rendered.asPng();
+    } finally {
+      try {
+        (rendered as any)?.free?.();
+      } catch {}
+      try {
+        (resvg as any)?.free?.();
+      } catch {}
+    }
 
     const response = new Response(pngBytes, {
       status: 200,

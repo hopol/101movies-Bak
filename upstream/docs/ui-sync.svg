@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="440" height="404" viewBox="0 0 440 404" fill="none">
   <!-- Device Sync Modal Panel (Unpaired State) -->
-  <rect x="2" y="2" width="436" height="400" rx="24" fill="#121212" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="439" height="403" rx="22" fill="#121212" stroke="#26262a" stroke-width="1"/>
 
   <!-- Header -->
   <g transform="translate(26 23) scale(0.75)" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

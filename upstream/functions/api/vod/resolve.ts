@@ -19,14 +19,15 @@ export const onRequestGet: PagesFunction = async (context) => {
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
-  const customKeyword = url.searchParams.get("wd") || undefined;
+  const rawKeyword = url.searchParams.get("wd");
+  const customKeyword = rawKeyword ? rawKeyword.slice(0, 80) : undefined;
   const seasonParam = url.searchParams.get("season");
   const parsedSeason = seasonParam ? parseInt(seasonParam, 10) : NaN;
   const seasonNumber =
     Number.isFinite(parsedSeason) && parsedSeason > 0 ? parsedSeason : undefined;
   const rawMode = url.searchParams.get("raw") === "1";
   const bypassCache = url.searchParams.has("_r");
-  const disabledStr = url.searchParams.get("disabled") || "";
+  const disabledStr = (url.searchParams.get("disabled") || "").slice(0, 256);
   const disabledSiteIds = disabledStr
     ? disabledStr
         .split(",")
@@ -67,7 +68,7 @@ export const onRequestGet: PagesFunction = async (context) => {
       : !hasSources
       ? "public, max-age=0, s-maxage=60"
       : resolved.isOngoing
-      ? "public, max-age=600, s-maxage=1800, stale-while-revalidate=7200"
+      ? "public, max-age=600, s-maxage=3600, stale-while-revalidate=7200"
       : isPastMovie
       ? "public, max-age=3600, s-maxage=43200, stale-while-revalidate=86400"
       : "public, max-age=1800, s-maxage=21600, stale-while-revalidate=86400";
@@ -84,7 +85,7 @@ export const onRequestGet: PagesFunction = async (context) => {
     console.error("Failed to resolve VOD streams:", err);
     return Response.json(
       { error: "Failed to resolve VOD streams" },
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 };

@@ -165,6 +165,7 @@ export function createVideoUpscaler(
   let hdrPost: HdrPostProcessorController | null = null;
   let engine: UpscaleEngine | null = null;
   let gpuDevice: any = null;
+  let webglCtx: WebGL2RenderingContext | null = null;
   let backend: "webgpu" | "webgl" | null = null;
   let sessionSeq = 0;
 
@@ -200,13 +201,6 @@ export function createVideoUpscaler(
     }
   };
 
-  const clearCanvasElement = () => {
-    if (canvas) {
-      canvas.remove();
-      canvas = null;
-    }
-  };
-
   const teardownSession = () => {
     sessionSeq += 1;
     isStarting = false;
@@ -218,11 +212,13 @@ export function createVideoUpscaler(
     const activeHdrPost = hdrPost;
     const activeScratchCanvas = scratchCanvas;
     const activeGpu = gpuDevice;
+    const activeWebglCtx = webglCtx;
     const activeCanvas = canvas;
     engine = null;
     hdrPost = null;
     scratchCanvas = null;
     gpuDevice = null;
+    webglCtx = null;
     canvas = null;
     backend = null;
 
@@ -235,6 +231,11 @@ export function createVideoUpscaler(
           (activeEngine as any).context?.cleanup?.();
         } catch {}
         activeEngine.destroy().catch(() => {});
+      }
+      if (activeWebglCtx) {
+        try {
+          activeWebglCtx.getExtension("WEBGL_lose_context")?.loseContext();
+        } catch {}
       }
       if (activeHdrPost) {
         try {
@@ -284,7 +285,6 @@ export function createVideoUpscaler(
     if (isAbove1080p(video)) {
       // Stream exceeds 1080p (2K/4K) - keep raw video active and suspend canvas
       enabled = false;
-      clearCanvasElement();
       teardownSession();
       options.onDisable?.();
       return;
@@ -434,6 +434,7 @@ export function createVideoUpscaler(
       let nextHdrPost: HdrPostProcessorController | null = null;
       let nextScratchCanvas: HTMLCanvasElement | null = null;
       let nextGpu: any = null;
+      let nextWebglCtx: WebGL2RenderingContext | null = null;
       let nextBackend: "webgpu" | "webgl" | null = null;
 
       if (WebSR) {
@@ -565,6 +566,7 @@ export function createVideoUpscaler(
             weights,
             tier: { tier: 3, isMobile: false } as any,
           });
+          nextWebglCtx = gl;
           nextBackend = "webgl";
         }
       }
@@ -584,6 +586,9 @@ export function createVideoUpscaler(
         } catch {}
         nextEngine?.destroy().catch(() => {});
         try {
+          nextWebglCtx?.getExtension("WEBGL_lose_context")?.loseContext();
+        } catch {}
+        try {
           nextHdrPost?.destroy();
         } catch {}
         try {
@@ -598,6 +603,7 @@ export function createVideoUpscaler(
       hdrPost = nextHdrPost;
       engine = nextEngine;
       gpuDevice = nextGpu;
+      webglCtx = nextWebglCtx;
       backend = nextBackend;
 
       renderSingleFrame(seq);

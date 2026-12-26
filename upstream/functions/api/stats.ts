@@ -91,6 +91,7 @@ export const onRequestGet: PagesFunction<StatsEnv> = async ({ env }) => {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
       return jsonStatsResponse(
         { views: 0, visitors: 0, days: 0 },
         "public, max-age=60, s-maxage=60"

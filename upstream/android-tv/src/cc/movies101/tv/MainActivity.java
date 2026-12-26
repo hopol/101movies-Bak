@@ -3,6 +3,7 @@ package cc.movies101.tv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -20,10 +21,14 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -44,6 +49,7 @@ public class MainActivity extends Activity {
 
     private static final String HOME_URL = "https://101movies.cc/";
     private static final String BACKUP_URL = "https://101go.pages.dev/";
+    private static final String STATE_LAST_URL = "last_attempted_url";
     private static final long DOUBLE_BACK_EXIT_WINDOW_MS = 2000L;
     private static final int TARGET_TV_CSS_WIDTH = 1920;
 
@@ -51,6 +57,7 @@ public class MainActivity extends Activity {
             "101movies.cc",
             "www.101movies.cc",
             "101movies.pages.dev",
+            "101movies-backup.pages.dev",
             "101go.pages.dev"
     ));
 
@@ -105,7 +112,16 @@ public class MainActivity extends Activity {
         registerApi33BackHandler();
 
         if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
+            String savedUrl = savedInstanceState.getString(STATE_LAST_URL);
+            if (savedUrl != null && !savedUrl.isEmpty()) {
+                lastAttemptedUrl = savedUrl;
+            }
+            WebBackForwardList restored = webView.restoreState(savedInstanceState);
+            if (restored == null || restored.getSize() == 0) {
+                loadTargetUrl(lastAttemptedUrl != null && !lastAttemptedUrl.isEmpty()
+                        ? lastAttemptedUrl
+                        : resolveLaunchUrl(getIntent()));
+            }
         } else {
             loadTargetUrl(resolveLaunchUrl(getIntent()));
         }
@@ -156,16 +172,20 @@ public class MainActivity extends Activity {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
 
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        int physicalWidthPx = Math.max(dm.widthPixels, dm.heightPixels);
-        int initialScalePct = Math.max(25, Math.round((physicalWidthPx * 100f) / TARGET_TV_CSS_WIDTH));
-        webView.setInitialScale(initialScalePct);
-
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             cookies.setAcceptThirdPartyCookies(webView, true);
         }
+
+        webView.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+                if (url != null && !url.isEmpty()) {
+                    openExternalUri(Uri.parse(url));
+                }
+            }
+        });
 
         final Bitmap blackPoster = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
         blackPoster.eraseColor(Color.BLACK);
@@ -187,7 +207,12 @@ public class MainActivity extends Activity {
             @Override
             public void onShowCustomView(View view, CustomViewCallback callback) {
                 if (customView != null) {
-                    onHideCustomView();
+                    if (callback != null) {
+                        try {
+                            callback.onCustomViewHidden();
+                        } catch (Exception ignored) {}
+                    }
+                    return;
                 }
                 customView = view;
                 customViewCallback = callback;
@@ -246,10 +271,21 @@ public class MainActivity extends Activity {
                 super.onPageFinished(view, url);
                 applyTvViewportScale();
                 if (!pageLoadFailed && errorOverlay.getVisibility() == View.VISIBLE) {
-                    errorOverlay.setVisibility(View.GONE);
+                    setErrorOverlayVisible(false);
                 }
-                if (errorOverlay.getVisibility() != View.VISIBLE && customView == null) {
+                if (errorOverlay.getVisibility() != View.VISIBLE && customView == null && webView != null) {
                     webView.requestFocus();
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request != null && errorResponse != null) {
+                    if (!request.isForMainFrame()) return;
+                    int status = errorResponse.getStatusCode();
+                    if (status >= 500 || status == 403) {
+                        showErrorOverlay("HTTP " + status);
+                    }
                 }
             }
 
@@ -259,7 +295,8 @@ public class MainActivity extends Activity {
                     if (!request.isForMainFrame()) return;
                     int code = error.getErrorCode();
                     if (code == ERROR_CONNECT || code == ERROR_HOST_LOOKUP || code == ERROR_TIMEOUT
-                            || code == ERROR_UNKNOWN || code == ERROR_IO || code < 0) {
+                            || code == ERROR_UNKNOWN || code == ERROR_IO
+                            || code == ERROR_FAILED_SSL_HANDSHAKE || code == ERROR_PROXY_AUTHENTICATION) {
                         if (code == ERROR_UNKNOWN && "net::ERR_ABORTED".equals(String.valueOf(error.getDescription()))) {
                             return;
                         }
@@ -272,10 +309,48 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-                    if (failingUrl != null && !failingUrl.equals(lastAttemptedUrl)) return;
+                    if (failingUrl == null || failingUrl.isEmpty()) return;
+                    if (!failingUrl.equals(lastAttemptedUrl)) return;
                     if ("net::ERR_ABORTED".equals(description)) return;
                     showErrorOverlay(description);
                 }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && view == webView) {
+                    exitCustomFullscreen();
+                    if (webView != null) {
+                        ViewGroup parent = (ViewGroup) webView.getParent();
+                        if (parent != null) {
+                            parent.removeView(webView);
+                        }
+                        try {
+                            webView.setWebViewClient(null);
+                            webView.setWebChromeClient(null);
+                            webView.setDownloadListener(null);
+                            webView.destroy();
+                        } catch (Exception ignored) {}
+                    }
+                    webView = new WebView(MainActivity.this);
+                    webView.setBackgroundColor(Color.BLACK);
+                    webView.setFocusable(true);
+                    webView.setFocusableInTouchMode(true);
+                    webView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+                    rootLayout.addView(
+                            webView,
+                            0,
+                            new FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                    );
+                    configureWebView();
+                    setErrorOverlayVisible(false);
+                    loadTargetUrl(lastAttemptedUrl != null && !lastAttemptedUrl.isEmpty() ? lastAttemptedUrl : HOME_URL);
+                    return true;
+                }
+                return super.onRenderProcessGone(view, detail);
             }
         });
     }
@@ -318,7 +393,7 @@ public class MainActivity extends Activity {
         retryButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                errorOverlay.setVisibility(View.GONE);
+                setErrorOverlayVisible(false);
                 loadTargetUrl(lastAttemptedUrl != null && !lastAttemptedUrl.isEmpty() ? lastAttemptedUrl : HOME_URL);
             }
         });
@@ -330,7 +405,7 @@ public class MainActivity extends Activity {
         backupButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                errorOverlay.setVisibility(View.GONE);
+                setErrorOverlayVisible(false);
                 loadTargetUrl(BACKUP_URL);
             }
         });
@@ -362,6 +437,23 @@ public class MainActivity extends Activity {
         return btn;
     }
 
+    private void setErrorOverlayVisible(boolean visible) {
+        if (errorOverlay != null) {
+            errorOverlay.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        if (webView != null) {
+            if (visible) {
+                webView.setVisibility(View.INVISIBLE);
+                webView.setFocusable(false);
+                webView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            } else {
+                webView.setVisibility(customView == null ? View.VISIBLE : View.INVISIBLE);
+                webView.setFocusable(true);
+                webView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            }
+        }
+    }
+
     private void showErrorOverlay(String reason) {
         pageLoadFailed = true;
         boolean zh = isZhLocale();
@@ -373,7 +465,7 @@ public class MainActivity extends Activity {
         } else {
             errorDetailView.setText(baseMsg);
         }
-        errorOverlay.setVisibility(View.VISIBLE);
+        setErrorOverlayVisible(true);
         retryButton.post(new Runnable() {
             @Override
             public void run() {
@@ -385,30 +477,31 @@ public class MainActivity extends Activity {
     private void loadTargetUrl(String url) {
         pageLoadFailed = false;
         lastAttemptedUrl = url;
-        webView.loadUrl(url);
+        if (webView != null) {
+            webView.loadUrl(url);
+        }
     }
 
     private boolean isAllowedInAppUri(Uri uri) {
         if (uri == null) return false;
         String scheme = uri.getScheme();
-        if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) {
+        if (!"https".equalsIgnoreCase(scheme)) {
             return false;
         }
         String host = uri.getHost();
         if (host == null) return false;
         String lower = host.toLowerCase(Locale.ROOT);
-        return IN_APP_HOSTS.contains(lower) || lower.endsWith(".101movies.pages.dev");
+        return IN_APP_HOSTS.contains(lower)
+                || lower.endsWith(".101movies.pages.dev")
+                || lower.endsWith(".101movies-backup.pages.dev");
     }
 
-    private boolean handleNavigationUri(Uri uri) {
-        if (uri == null) return false;
-        if (isAllowedInAppUri(uri)) {
-            return false;
-        }
+    private void openExternalUri(Uri uri) {
+        if (uri == null) return;
         String scheme = uri.getScheme();
-        String lowerScheme = scheme != null ? scheme.toLowerCase(java.util.Locale.ROOT) : "";
+        String lowerScheme = scheme != null ? scheme.toLowerCase(Locale.ROOT) : "";
         if (!"http".equals(lowerScheme) && !"https".equals(lowerScheme) && !"mailto".equals(lowerScheme)) {
-            return true;
+            return;
         }
         try {
             Intent external = new Intent(Intent.ACTION_VIEW, uri);
@@ -417,23 +510,42 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
             // TV boxes without an external browser or mail app should fail safely
         }
+    }
+
+    private boolean handleNavigationUri(Uri uri) {
+        if (uri == null) return false;
+        if (isAllowedInAppUri(uri)) {
+            String path = uri.getPath();
+            if (path != null && path.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                openExternalUri(uri);
+                return true;
+            }
+            lastAttemptedUrl = uri.toString();
+            return false;
+        }
+        openExternalUri(uri);
         return true;
     }
 
     private void exitCustomFullscreen() {
-        if (customView == null) return;
+        if (customView == null && customViewCallback == null) return;
+        WebChromeClient.CustomViewCallback cb = customViewCallback;
+        customView = null;
+        customViewCallback = null;
         fullscreenContainer.removeAllViews();
         fullscreenContainer.setVisibility(View.GONE);
-        webView.setVisibility(View.VISIBLE);
-        if (customViewCallback != null) {
-            try {
-                customViewCallback.onCustomViewHidden();
-            } catch (Exception ignored) {}
-            customViewCallback = null;
+        if (webView != null && errorOverlay.getVisibility() != View.VISIBLE) {
+            webView.setVisibility(View.VISIBLE);
         }
-        customView = null;
+        if (cb != null) {
+            try {
+                cb.onCustomViewHidden();
+            } catch (Exception ignored) {}
+        }
         applyImmersiveMode();
-        webView.requestFocus();
+        if (webView != null && errorOverlay.getVisibility() != View.VISIBLE) {
+            webView.requestFocus();
+        }
     }
 
     private void registerApi33BackHandler() {
@@ -462,9 +574,13 @@ public class MainActivity extends Activity {
             exitCustomFullscreen();
             return;
         }
+        if (webView == null) {
+            triggerDoubleBackExit();
+            return;
+        }
         if (errorOverlay.getVisibility() == View.VISIBLE) {
             if (webView.canGoBack()) {
-                errorOverlay.setVisibility(View.GONE);
+                setErrorOverlayVisible(false);
                 webView.goBack();
             } else {
                 triggerDoubleBackExit();
@@ -480,6 +596,7 @@ public class MainActivity extends Activity {
                 + "}"
                 + "var hasOverlay=!!(document.querySelector('.modal-backdrop')||"
                 + "document.querySelector('.episodes-popover')||"
+                + "document.querySelector('.wp-popover:not([hidden])')||"
                 + "document.querySelector('.now-playing-popover:not([hidden])')||"
                 + "document.querySelector('.pctrl-menu:not([hidden])'));"
                 + "var onPlayer=location.pathname.indexOf('/player/')===0;"
@@ -489,12 +606,15 @@ public class MainActivity extends Activity {
                 + "window.dispatchEvent(ev);"
                 + "return 'handled';"
                 + "}"
-                + "return location.pathname==='/'&&!location.search?'root':'sub';"
+                + "return location.pathname==='/'&&!location.search&&location.hostname.toLowerCase()!=='101go.pages.dev'?'root':'sub';"
                 + "})()";
 
         webView.evaluateJavascript(js, new ValueCallback<String>() {
             @Override
             public void onReceiveValue(String value) {
+                if (webView == null || isFinishing() || isDestroyed()) {
+                    return;
+                }
                 if ("\"handled\"".equals(value)) {
                     return;
                 }
@@ -520,38 +640,48 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+        if (event != null) {
+            int action = event.getAction();
             int keyCode = event.getKeyCode();
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-                dispatchMediaKeyToWeb("MediaPlayPause", 10252);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
-                dispatchMediaKeyToWeb("MediaPlay", 415);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
-                dispatchMediaKeyToWeb("MediaPause", 19);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                dispatchMediaKeyToWeb("MediaFastForward", 417);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                dispatchMediaKeyToWeb("MediaRewind", 412);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_PAGE_DOWN) {
-                triggerBrowsePageStep(true);
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN || keyCode == KeyEvent.KEYCODE_PAGE_UP) {
-                triggerBrowsePageStep(false);
+            boolean isIntercepted = keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND
+                    || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                    || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+                    || keyCode == KeyEvent.KEYCODE_PAGE_UP
+                    || keyCode == KeyEvent.KEYCODE_PAGE_DOWN;
+            if (isIntercepted) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    boolean isRepeat = event.getRepeatCount() > 0;
+                    if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && !isRepeat) {
+                        dispatchMediaKeyToWeb("MediaPlayPause", 10252);
+                    } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY && !isRepeat) {
+                        dispatchMediaKeyToWeb("MediaPlay", 415);
+                    } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE && !isRepeat) {
+                        dispatchMediaKeyToWeb("MediaPause", 19);
+                    } else if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                        dispatchMediaKeyToWeb("MediaFastForward", 417);
+                    } else if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                        dispatchMediaKeyToWeb("MediaRewind", 412);
+                    } else if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_PAGE_DOWN) {
+                        triggerBrowsePageStep(true);
+                    } else if (keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN || keyCode == KeyEvent.KEYCODE_PAGE_UP) {
+                        triggerBrowsePageStep(false);
+                    }
+                }
                 return true;
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyImmersiveMode();
+        applyTvViewportScale();
     }
 
     private void applyTvViewportScale() {
@@ -562,12 +692,15 @@ public class MainActivity extends Activity {
         float scale = dipWidth / TARGET_TV_CSS_WIDTH;
         String scaleStr = String.format(Locale.US, "%.4f", scale);
         String js = "(function(){"
+                + "if(!document.head)return;"
                 + "var h=location.hostname.toLowerCase();"
                 + "if(h==='101go.pages.dev')return;"
-                + "var m=document.querySelector('meta[name=\"viewport\"]');"
+                + "var list=document.querySelectorAll('meta[name=\"viewport\"]');"
+                + "var m=list.length?list[list.length-1]:null;"
+                + "if(list.length>1){for(var i=0;i<list.length-1;i++){if(list[i].parentNode)list[i].parentNode.removeChild(list[i]);}}"
                 + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
-                + "if(m.getAttribute('data-tv-scaled')==='1')return;"
-                + "m.setAttribute('data-tv-scaled','1');"
+                + "if(m.getAttribute('data-tv-scale')==='" + scaleStr + "')return;"
+                + "m.setAttribute('data-tv-scale','" + scaleStr + "');"
                 + "m.setAttribute('content','width=" + TARGET_TV_CSS_WIDTH
                 + ", initial-scale=" + scaleStr
                 + ", minimum-scale=" + scaleStr
@@ -582,18 +715,20 @@ public class MainActivity extends Activity {
         if (webView == null || errorOverlay.getVisibility() == View.VISIBLE || customView != null) {
             return;
         }
-        String selector = next
-                ? ".page-nav-btn:last-of-type:not(:disabled)"
-                : ".page-nav-btn:first-of-type:not(:disabled)";
+        String dir = next ? "right" : "left";
         String js = "(function(){"
-                + "if(location.pathname.indexOf('/player/')===0||document.querySelector('.modal-backdrop'))return;"
-                + "var b=document.querySelector('" + selector + "');"
-                + "if(b)b.click();"
+                + "if(document.querySelector('.modal-backdrop'))return;"
+                + "if(location.pathname.indexOf('/player/')===0){window.scrollBy(0," + (next ? 360 : -360) + ");return;}"
+                + "var bp=document.querySelector('.browse-page');"
+                + "if(bp){bp.dispatchEvent(new CustomEvent('grid-edge-page',{detail:{dir:'" + dir + "'}}));return;}"
+                + "var btns=document.querySelectorAll('.page-nav-btn');"
+                + "if(btns.length){var b=btns[" + (next ? "btns.length-1" : "0") + "];if(b&&!b.disabled)b.click();}"
                 + "})()";
         webView.evaluateJavascript(js, null);
     }
 
     private void dispatchMediaKeyToWeb(String code, int legacyKeyCode) {
+        if (webView == null) return;
         String js = "(function(){"
                 + "var ev=new KeyboardEvent('keydown',{key:'" + code + "',code:'" + code + "',bubbles:true,cancelable:true});"
                 + "try{Object.defineProperty(ev,'keyCode',{value:" + legacyKeyCode + "});Object.defineProperty(ev,'which',{value:" + legacyKeyCode + "});}catch(e){}"
@@ -646,8 +781,18 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (customView != null) {
+            exitCustomFullscreen();
+        }
         if (webView != null) {
+            try {
+                webView.evaluateJavascript(
+                        "document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}})",
+                        null
+                );
+            } catch (Exception ignored) {}
             webView.onPause();
+            webView.pauseTimers();
         }
         super.onPause();
     }
@@ -655,6 +800,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putString(STATE_LAST_URL, lastAttemptedUrl);
         if (webView != null) {
             webView.saveState(outState);
         }
@@ -662,6 +808,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        exitCustomFullscreen();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backInvokedCallback != null) {
             try {
                 getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback);
@@ -672,6 +819,9 @@ public class MainActivity extends Activity {
             if (parent != null) {
                 parent.removeView(webView);
             }
+            webView.setWebViewClient(null);
+            webView.setWebChromeClient(null);
+            webView.setDownloadListener(null);
             webView.stopLoading();
             webView.destroy();
             webView = null;

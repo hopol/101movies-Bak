@@ -90,9 +90,15 @@ async function fetchImageAsDataUri(url: string): Promise<string | null> {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
     const contentType = res.headers.get("content-type") || "image/jpeg";
-    if (!contentType.startsWith("image/")) return null;
+    if (!contentType.startsWith("image/")) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
     const buf = new Uint8Array(await res.arrayBuffer());
     return `data:${contentType.split(";")[0]};base64,${bytesToBase64(buf)}`;
   } catch {

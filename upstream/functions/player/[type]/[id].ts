@@ -86,6 +86,7 @@ async function fetchBaseSpaHtml(context: EventContext<any, any, any>, origin: st
       if (assetRes.ok && contentType.includes("text/html")) {
         return withPlayerPageHeaders(assetRes);
       }
+      await assetRes.body?.cancel().catch(() => {});
     } catch {
       // Fall back to context.next() below
     }

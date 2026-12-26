@@ -6,15 +6,15 @@ import { icons } from "../icons";
 import { isDeviceSynced, isSyncPaused, pullSyncState } from "../sync";
 import { MediaItem } from "../types";
 import {
-  GRID_COLS_CLASS,
-  GRID_ROWS_CLASS,
   appendGridPlaceholders,
+  applyBrowseGridLayout,
+  applyBrowsePageWidth,
   applyIndicatorPosition,
   attachGridEdgePagination,
   attachHorizontalSwipe,
   attachWheelPagination,
-  cn,
   escapeHtml,
+  getBrowseMetrics,
   observeResponsiveGrid,
   resolveMediaItemType,
 } from "../utils";
@@ -79,6 +79,7 @@ export function mountSavedCollection(
     true,
     (next) => {
       gridState = next;
+      applyBrowsePageWidth(root, next);
       updateFilterToggle(false);
       renderStage();
     },
@@ -87,6 +88,7 @@ export function mountSavedCollection(
 
   const root = document.createElement("div");
   root.className = "browse-page";
+  applyBrowsePageWidth(root, gridState);
 
   const topBar = document.createElement("div");
   topBar.className = "top-bar top-bar--collection";
@@ -232,7 +234,8 @@ export function mountSavedCollection(
 
   function updateFilterToggle(animate = true) {
     const winW = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const tabW = winW < 520 ? 58 : winW < 768 ? 72 : 84;
+    const winH = typeof window !== "undefined" ? window.innerHeight : 900;
+    const tabW = getBrowseMetrics(winW, winH).filterTabW;
     const activeIdx = Math.max(
       0,
       filterOptions.findIndex((opt) => opt.id === filterType)
@@ -338,14 +341,7 @@ export function mountSavedCollection(
     }
 
     const grid = document.createElement("div");
-    grid.className = cn(
-      "media-grid",
-      GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-      GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2"
-    );
-    grid.style.maxHeight = gridState.maxGridHeight
-      ? `${gridState.maxGridHeight}px`
-      : "";
+    applyBrowseGridLayout(grid, gridState);
 
     gridRenderAbort = new AbortController();
     const visibleItems = filteredItems.slice(
