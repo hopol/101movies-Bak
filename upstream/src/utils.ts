@@ -1083,3 +1083,64 @@ export function copyTextWithFallback(text: string): Promise<boolean> {
   }
   return Promise.resolve(fallbackExecCopy(text));
 }
+
+export function safePlay(video: HTMLMediaElement | null | undefined): void {
+  if (!video || typeof video.play !== "function") return;
+  try {
+    const p = video.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => {});
+    }
+  } catch {}
+}
+
+const HTTPS_TMDB_IMAGE_ORIGIN = "https://image.tmdb.org";
+const HTTP_TMDB_IMAGE_ORIGIN = "http://image.tmdb.org";
+let preferHttpTmdbImages = false;
+
+/**
+ * Detects Android devices whose system CA store predates ISRG Root X1 (Android <= 7.0)
+ * or legacy Android WebViews (Chrome <= 55), allowing passive TMDB `<img>` elements to
+ * fall back to `http://image.tmdb.org` after `https://` fails on existing APKs.
+ */
+export function isLegacyAndroidCertEnvironment(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (!/Android/i.test(ua)) return false;
+  const androidMatch = ua.match(/Android\s+(\d+)(?:\.(\d+))?(?:\.(\d+))?/i);
+  if (androidMatch) {
+    const major = parseInt(androidMatch[1], 10);
+    const minor = androidMatch[2] ? parseInt(androidMatch[2], 10) : 0;
+    const patch = androidMatch[3] ? parseInt(androidMatch[3], 10) : 0;
+    if (
+      Number.isFinite(major) &&
+      (major < 7 || (major === 7 && (minor === 0 || (minor === 1 && patch === 0))))
+    ) {
+      return true;
+    }
+  }
+  const chromeMatch = ua.match(/Chrome\/(\d+)/i);
+  if (chromeMatch) {
+    const chromeMajor = parseInt(chromeMatch[1], 10);
+    if (Number.isFinite(chromeMajor) && chromeMajor <= 55) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function shouldPreferHttpTmdbImages(): boolean {
+  return preferHttpTmdbImages && isLegacyAndroidCertEnvironment();
+}
+
+export function getTmdbImageOrigin(): string {
+  return shouldPreferHttpTmdbImages()
+    ? HTTP_TMDB_IMAGE_ORIGIN
+    : HTTPS_TMDB_IMAGE_ORIGIN;
+}
+
+export function markPreferHttpTmdbImages(): void {
+  if (isLegacyAndroidCertEnvironment()) {
+    preferHttpTmdbImages = true;
+  }
+}

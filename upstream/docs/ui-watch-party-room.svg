@@ -51,8 +51,8 @@
       <text x="226" y="136" fill="#ffffff" font-size="12" font-weight="600">Copy Link</text>
     </g>
 
-    <!-- Subtle hint -->
-    <text x="176" y="167" text-anchor="middle" fill="rgba(255,255,255,0.44)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11">Share the code or link with friends</text>
+    <!-- Subtle hint (matching live wp.privacyNote) -->
+    <text x="176" y="167" text-anchor="middle" fill="rgba(255,255,255,0.44)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.2">Direct P2P connection — only share with friends</text>
 
     <!-- Leave Room Button -->
     <rect x="36" y="177" width="280" height="36" rx="18" fill="rgba(127,29,29,0.34)" stroke="rgba(248,113,113,0.36)" stroke-width="1"/>

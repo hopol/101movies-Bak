@@ -352,6 +352,97 @@ type PendingPatch =
 
 const TAG_URI_RE = /URI="([^"]+)"/g;
 
+function isCleanFastPathUri(uri: string): boolean {
+  const len = uri.length;
+  if (len === 0) return false;
+  if (uri.charCodeAt(len - 1) === 63 /* '?' */) return false;
+  let prev = 0;
+  for (let i = 0; i < len; i++) {
+    const ch = uri.charCodeAt(i);
+    if (
+      ch <= 0x20 ||
+      ch > 0x7e ||
+      ch === 34 /* '"' */ ||
+      ch === 35 /* '#' */ ||
+      ch === 60 /* '<' */ ||
+      ch === 62 /* '>' */ ||
+      ch === 92 /* '\\' */ ||
+      ch === 94 /* '^' */ ||
+      ch === 96 /* '`' */ ||
+      ch === 123 /* '{' */ ||
+      ch === 124 /* '|' */ ||
+      ch === 125 /* '}' */
+    ) {
+      return false;
+    }
+    if (ch === 46 /* '.' */ && (prev === 46 /* '.' */ || prev === 47 /* '/' */)) {
+      return false;
+    }
+    prev = ch;
+  }
+  return true;
+}
+
+function isCleanAbsoluteDirectSegUrl(
+  rawUri: string,
+  allowHttp: boolean
+): boolean {
+  const isHttps = rawUri.startsWith("https://");
+  const isHttp = !isHttps && allowHttp && rawUri.startsWith("http://");
+  if (!isHttps && !isHttp) return false;
+  const schemeLen = isHttps ? 8 : 7;
+  const slashIdx = rawUri.indexOf("/", schemeLen);
+  if (slashIdx <= schemeLen) return false;
+
+  let colonIdx = -1;
+  let hasAlpha = false;
+  let prevDot = true;
+  for (let i = schemeLen; i < slashIdx; i++) {
+    const ch = rawUri.charCodeAt(i);
+    if (ch === 58 /* ':' */) {
+      if (colonIdx !== -1 || prevDot) return false;
+      colonIdx = i;
+      break;
+    }
+    const isLower = ch >= 97 && ch <= 122;
+    const isDigit = ch >= 48 && ch <= 57;
+    const isHyphen = ch === 45;
+    const isDot = ch === 46;
+    if (!isLower && !isDigit && !isHyphen && !isDot) return false;
+    if (isLower) hasAlpha = true;
+    if (isDot && prevDot) return false;
+    prevDot = isDot;
+  }
+  if (prevDot || !hasAlpha) return false;
+
+  if (colonIdx !== -1) {
+    const portStart = colonIdx + 1;
+    const portLen = slashIdx - portStart;
+    if (portLen === 0 || portLen > 5) return false;
+    const firstPortCh = rawUri.charCodeAt(portStart);
+    if (firstPortCh < 49 || firstPortCh > 57 /* 1-9 */) return false;
+    let portNum = firstPortCh - 48;
+    for (let i = portStart + 1; i < slashIdx; i++) {
+      const ch = rawUri.charCodeAt(i);
+      if (ch < 48 || ch > 57) return false;
+      portNum = portNum * 10 + (ch - 48);
+    }
+    if (portNum > 65535 || portNum === (isHttps ? 443 : 80)) return false;
+  }
+
+  return isCleanFastPathUri(rawUri.slice(slashIdx));
+}
+
+function isNonPlaylistFastSeg(rawUri: string): boolean {
+  if (
+    rawUri.indexOf("?") === -1 &&
+    (rawUri.endsWith(".ts") || rawUri.endsWith(".TS"))
+  ) {
+    return true;
+  }
+  return !/\.m3u8(\?|$)/i.test(rawUri);
+}
+
 function rewriteM3u8LinesCore(
   cleanedText: string,
   baseUrl: URL,
@@ -382,10 +473,12 @@ function rewriteM3u8LinesCore(
     baseLastSlash >= 0 ? basePathname.slice(0, baseLastSlash + 1) : "/";
   const baseDirUrl = baseOrigin + baseDirPath;
   const baseIsHttp = baseUrl.protocol === "http:";
+  const allowDirectHttpSeg = !reqIsHttps || manifestOnlyEnforced;
   const canFastPathDirectSeg =
     manifestOnly &&
     !options?.onProxyTarget &&
-    (!baseIsHttp || !reqIsHttps || manifestOnlyEnforced);
+    (!baseIsHttp || allowDirectHttpSeg);
+  const canFastPathAbsDirectSeg = manifestOnly && !options?.onProxyTarget;
   const uriCache = new Map<string, string | ProxyTargetRef | null>();
   const uniqueTargets = new Map<
     string,
@@ -426,31 +519,42 @@ function rewriteM3u8LinesCore(
     forcePlaylist: boolean,
     isKeyTag = false
   ): string | ProxyTargetRef | null => {
+    if (canFastPathAbsDirectSeg && !forcePlaylist && !isKeyTag) {
+      const firstCh = rawUri.charCodeAt(0);
+      if (canFastPathDirectSeg) {
+        if (
+          firstCh !== 47 && // '/'
+          firstCh !== 46 && // '.'
+          firstCh !== 63 && // '?'
+          rawUri.indexOf(":") === -1 &&
+          isCleanFastPathUri(rawUri) &&
+          isNonPlaylistFastSeg(rawUri)
+        ) {
+          return baseDirUrl + rawUri;
+        }
+        if (
+          firstCh === 47 && // '/'
+          rawUri.charCodeAt(1) !== 47 && // not '//'
+          isCleanFastPathUri(rawUri) &&
+          isNonPlaylistFastSeg(rawUri)
+        ) {
+          return baseOrigin + rawUri;
+        }
+      }
+      if (
+        firstCh === 104 /* 'h' */ &&
+        isCleanAbsoluteDirectSegUrl(rawUri, allowDirectHttpSeg) &&
+        isNonPlaylistFastSeg(rawUri)
+      ) {
+        return rawUri;
+      }
+    }
+
     const cacheKey = `${forcePlaylist ? 1 : 0}|${isKeyTag ? 1 : 0}|${rawUri}`;
     if (uriCache.has(cacheKey)) {
       return uriCache.get(cacheKey)!;
     }
     let out: string | ProxyTargetRef | null = null;
-    if (canFastPathDirectSeg && !forcePlaylist && !isKeyTag) {
-      const firstCh = rawUri.charCodeAt(0);
-      if (
-        firstCh !== 47 && // '/'
-        firstCh !== 46 && // '.'
-        firstCh !== 63 && // '?'
-        rawUri.indexOf("://") === -1 &&
-        rawUri.indexOf("..") === -1 &&
-        rawUri.indexOf("/.") === -1 &&
-        rawUri.indexOf("\\") === -1 &&
-        rawUri.indexOf("#") === -1 &&
-        rawUri.indexOf(" ") === -1 &&
-        rawUri.indexOf("\t") === -1 &&
-        !/\.m3u8(\?|$)/i.test(rawUri)
-      ) {
-        out = baseDirUrl + rawUri;
-        uriCache.set(cacheKey, out);
-        return out;
-      }
-    }
     try {
       const abs = new URL(rawUri, baseUrl);
       if (abs.protocol === "http:" || abs.protocol === "https:") {
@@ -491,6 +595,10 @@ function rewriteM3u8LinesCore(
       continue;
     }
     if (trimmed.charCodeAt(0) === 35 /* '#' */) {
+      if (trimmed.indexOf("#EXTINF:") === 0) {
+        outLines[i] = trimmed;
+        continue;
+      }
       if (/^#EXT-X-STREAM-INF\b/i.test(trimmed)) {
         nextUriIsPlaylist = true;
       }

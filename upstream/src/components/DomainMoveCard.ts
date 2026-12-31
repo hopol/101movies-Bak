@@ -1,17 +1,22 @@
 import { t } from "../i18n";
 import { icons } from "../icons";
+import {
+  DISABLE_DOMAIN_MOVE_CARD,
+  SITE_DOMAIN,
+  SITE_ORIGIN,
+} from "../siteConfig";
 import { isDeviceSynced } from "../sync";
 import { escapeHtml } from "../utils";
 
-export const NEW_DOMAIN_URL = "https://101movies.cc";
+export const NEW_DOMAIN_URL = SITE_ORIGIN;
 
 export function shouldShowDomainMoveCard(): boolean {
   if (typeof window === "undefined") return false;
   const host = (window.location.hostname || "").toLowerCase();
   if (
-    host === "101movies.cc" ||
-    host === "www.101movies.cc" ||
-    host.endsWith(".101movies.cc")
+    host === SITE_DOMAIN ||
+    host === `www.${SITE_DOMAIN}` ||
+    host.endsWith(`.${SITE_DOMAIN}`)
   ) {
     return false;
   }
@@ -20,6 +25,9 @@ export function shouldShowDomainMoveCard(): boolean {
       return true;
     }
   } catch {}
+  if (DISABLE_DOMAIN_MOVE_CARD) {
+    return false;
+  }
   return host === "101movies.pages.dev" || host.endsWith(".pages.dev");
 }
 
@@ -42,7 +50,7 @@ export function createDomainMoveCard(
       <div class="move-card-art">
         <span class="move-card-pill">${escapeHtml(t("move.badge"))}</span>
         <div class="move-card-brand">
-          <span class="move-card-domain">101movies.cc</span>
+          <span class="move-card-domain">${escapeHtml(SITE_DOMAIN)}</span>
           <span class="move-card-sub">${escapeHtml(t("move.posterSub"))}</span>
         </div>
         <span class="move-card-cta">

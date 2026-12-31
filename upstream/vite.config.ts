@@ -10,6 +10,44 @@ const API_TOKEN = (
   process.env.VITE_API_TOKEN ||
   ""
 ).trim();
+const SITE_DOMAIN =
+  (
+    process.env.SITE_DOMAIN ||
+    process.env.VITE_SITE_DOMAIN ||
+    "101movies.cc"
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "") || "101movies.cc";
+const SITE_ORIGIN = `https://${SITE_DOMAIN}`;
+const GUIDE_URL =
+  (
+    process.env.GUIDE_URL ||
+    process.env.VITE_GUIDE_URL ||
+    "https://101go.pages.dev"
+  )
+    .trim()
+    .replace(/\/+$/, "") || "https://101go.pages.dev";
+const GUIDE_HOST = (() => {
+  try {
+    return new URL(GUIDE_URL).hostname || "101go.pages.dev";
+  } catch {
+    return "101go.pages.dev";
+  }
+})();
+const CONTACT_EMAIL =
+  (
+    process.env.CONTACT_EMAIL ||
+    process.env.VITE_CONTACT_EMAIL ||
+    `email@${SITE_DOMAIN}`
+  ).trim() || `email@${SITE_DOMAIN}`;
+const DISABLE_DOMAIN_MOVE_CARD =
+  String(
+    process.env.DISABLE_DOMAIN_MOVE_CARD ||
+      process.env.VITE_DISABLE_DOMAIN_MOVE_CARD ||
+      ""
+  ).trim() === "1";
 
 function vodApiVersionHtmlPlugin(): Plugin {
   return {
@@ -18,7 +56,9 @@ function vodApiVersionHtmlPlugin(): Plugin {
       return html
         .replace(/__VOD_API_VERSION__/g, VOD_API_VERSION)
         .replace(/__TMDB_DETAILS_VERSION__/g, TMDB_DETAILS_VERSION)
-        .replace(/"__API_TOKEN__"/g, JSON.stringify(API_TOKEN));
+        .replace(/"__API_TOKEN__"/g, JSON.stringify(API_TOKEN))
+        .replace(/__SITE_DOMAIN__/g, SITE_DOMAIN)
+        .replace(/__SITE_ORIGIN__/g, SITE_ORIGIN);
     },
   };
 }
@@ -34,7 +74,7 @@ function tizenClassicBundlePlugin(): Plugin {
       return html
         .replace(
           /<script\s+type="module"\s+crossorigin\s+src="([^"]+)"><\/script>/g,
-          '<script defer src="$1" onerror="window.__onBundleError&&window.__onBundleError()"></script>'
+          '<script defer src="$1" onerror="window.__onBundleError&&window.__onBundleError(this)"></script>'
         )
         .replace(
           /<link\s+rel="stylesheet"\s+crossorigin\s+href="([^"]+)">/g,
@@ -78,6 +118,12 @@ export default defineConfig(() => {
       __VOD_API_VERSION__: JSON.stringify(VOD_API_VERSION),
       __TMDB_DETAILS_VERSION__: JSON.stringify(TMDB_DETAILS_VERSION),
       __API_TOKEN__: JSON.stringify(API_TOKEN),
+      __SITE_DOMAIN__: JSON.stringify(SITE_DOMAIN),
+      __SITE_ORIGIN__: JSON.stringify(SITE_ORIGIN),
+      __GUIDE_URL__: JSON.stringify(GUIDE_URL),
+      __GUIDE_HOST__: JSON.stringify(GUIDE_HOST),
+      __CONTACT_EMAIL__: JSON.stringify(CONTACT_EMAIL),
+      __DISABLE_DOMAIN_MOVE_CARD__: JSON.stringify(DISABLE_DOMAIN_MOVE_CARD),
     },
     plugins: [vodApiVersionHtmlPlugin(), tizenEs5DownlevelPlugin(), tizenClassicBundlePlugin()],
     resolve: {

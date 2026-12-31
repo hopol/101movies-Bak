@@ -149,7 +149,7 @@ export function getGridLayout(
   const availH = Math.max(140, height - m.topBarH - m.botClear - m.py * 2);
   const fullAvailW = Math.max(240, width - m.px);
 
-  const baseMinCardW = m.isMobile ? 136 : m.isCompactDesktop ? 136 : 150;
+  const baseMinCardW = m.isMobile ? 100 : m.isCompactDesktop ? 136 : 150;
 
   let best: {
     cols: number;

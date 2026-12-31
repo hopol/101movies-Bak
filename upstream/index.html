@@ -23,16 +23,27 @@
             }
           }
         } catch (e) {}
-        window.__onBundleError = function () {
+        window.__onBundleError = function (el) {
           try {
-            var k = "__app_asset_reload_ts";
-            var last = Number(window.sessionStorage ? window.sessionStorage.getItem(k) : 0);
-            if (last && Date.now() - last < 15000) return;
-            if (window.sessionStorage) window.sessionStorage.setItem(k, String(Date.now()));
-            var sep = window.location.search ? "&" : "?";
-            window.location.replace(
-              window.location.pathname + window.location.search + sep + "_r=" + Date.now() + window.location.hash
-            );
+            var src = el && el.src;
+            if (!src || typeof window.fetch !== "function") return;
+            window.fetch(src, { method: "HEAD", cache: "no-store" }).then(function (res) {
+              if (!res) return;
+              var ct = ((res.headers && res.headers.get("content-type")) || "").toLowerCase();
+              var isMissingAsset =
+                res.status === 404 ||
+                res.status === 410 ||
+                ct.indexOf("text/html") !== -1;
+              if (!isMissingAsset) return;
+              var k = "__app_asset_reload_ts";
+              var last = Number(window.sessionStorage ? window.sessionStorage.getItem(k) : 0);
+              if (last && Date.now() - last < 15000) return;
+              if (window.sessionStorage) window.sessionStorage.setItem(k, String(Date.now()));
+              var sep = window.location.search ? "&" : "?";
+              window.location.replace(
+                window.location.pathname + window.location.search + sep + "_r=" + Date.now() + window.location.hash
+              );
+            }).catch(function () {});
           } catch (e) {}
         };
         if (typeof window.fetch !== "function") return;
@@ -186,9 +197,9 @@
     </script>
     
     <!-- Primary SEO Meta Tags -->
-    <title>101Movies</title>
-    <meta name="title" content="101Movies" />
-    <meta name="description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
+    <title>101Movies | Simple Web Player for Phones, Desktops, and Smart TVs</title>
+    <meta name="title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
+    <meta name="description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms." />
     <meta name="author" content="101Movies" />
     <meta name="robots" content="index, nofollow" />
     <script>
@@ -197,7 +208,7 @@
           if (
             window.location.pathname !== "/" ||
             window.location.search !== "" ||
-            window.location.hostname !== "101movies.cc"
+            window.location.hostname !== "__SITE_DOMAIN__"
           ) {
             var m = document.querySelector('meta[name="robots"]');
             if (m) m.setAttribute("content", "noindex, nofollow, noarchive");
@@ -205,7 +216,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="canonical" href="https://101movies.cc/" />
+    <link rel="canonical" href="__SITE_ORIGIN__/" />
 
     <!-- Favicon & Touch Icons -->
     <link rel="icon" href="/favicon.ico?v=3" sizes="any" />
@@ -217,6 +228,30 @@
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
+    <style>
+      html, body { margin: 0; background: #000; color: #fff; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .boot-shell { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 24px; text-align: center; box-sizing: border-box; }
+      .boot-shell h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; color: #e5e5e5; }
+      .boot-shell .boot-lead { margin: 0; max-width: 480px; font-size: 14px; line-height: 1.6; color: #8a8a8a; }
+      .boot-shell .boot-sub { margin: 10px 0 0; max-width: 480px; font-size: 13px; line-height: 1.65; color: #767676; }
+      .boot-shell .boot-meta { margin: 16px 0 0; font-size: 12px; color: #767676; }
+      .boot-shell .boot-meta a { color: #a3a3a3; text-decoration: none; border-bottom: 1px solid #333; }
+    </style>
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "101Movies",
+        "url": "__SITE_ORIGIN__/",
+        "description": "A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms.",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Web, Desktop, Mobile, Smart TV",
+        "sameAs": [
+          "https://github.com/dexterchock/101movies"
+        ]
+      }
+    </script>
 
     <!-- Mobile / Smart TV App Capabilities -->
     <meta name="mobile-web-app-capable" content="yes" />
@@ -226,32 +261,33 @@
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://101movies.cc/" />
+    <meta property="og:url" content="__SITE_ORIGIN__/" />
     <meta property="og:site_name" content="101Movies" />
-    <meta property="og:title" content="101Movies" />
-    <meta property="og:description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
-    <meta property="og:image" content="https://101movies.cc/og-image.png?v=5" />
+    <meta property="og:title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
+    <meta property="og:description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms." />
+    <meta property="og:image" content="__SITE_ORIGIN__/og-image.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="101Movies - Minimalist Movie Web App" />
+    <meta property="og:image:alt" content="101Movies web player" />
     <meta property="og:locale" content="en_US" />
 
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content="https://101movies.cc/" />
-    <meta name="twitter:title" content="101Movies" />
-    <meta name="twitter:description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
-    <meta name="twitter:image" content="https://101movies.cc/og-image.png?v=5" />
+    <meta name="twitter:url" content="__SITE_ORIGIN__/" />
+    <meta name="twitter:title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
+    <meta name="twitter:description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms." />
+    <meta name="twitter:image" content="__SITE_ORIGIN__/og-image.png?v=5" />
   </head>
   <body>
     <div id="ios-top-edge-shield" class="top-edge-shield" aria-hidden="true"></div>
-    <div id="root"></div>
-    <noscript>
-      <main>
+    <div id="root">
+      <main class="boot-shell">
         <h1>101Movies</h1>
-        <p>101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers.</p>
+        <p class="boot-lead">A simple, ad free web player for phones, desktops, and Smart TVs.</p>
+        <p class="boot-sub">Works right in the browser with no sign up. Supports TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms.</p>
+        <p class="boot-meta">Open source on <a href="https://github.com/dexterchock/101movies" rel="noopener noreferrer">GitHub</a>.</p>
       </main>
-    </noscript>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

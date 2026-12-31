@@ -1,8 +1,19 @@
 export type HdrStyle = "an" | "rl";
+export type PostProcessMode = "hdr" | "sdr";
+
+export interface HdrPostProcessorOptions {
+  mode?: PostProcessMode;
+  onUncapturedError?: (message: string) => void;
+}
 
 export interface HdrPostProcessorController {
+  getMode: () => PostProcessMode;
   ensureOutputTexture: (width: number, height: number) => any;
+  ensureVideoInputTexture: (width: number, height: number) => any;
   render: (srcTexture: any, style: HdrStyle) => void;
+  renderValidatedFirstFrame: (srcTexture: any, style: HdrStyle) => Promise<boolean>;
+  renderVideoFrame: (video: HTMLVideoElement, style: HdrStyle) => void;
+  renderVideoFrameValidated: (video: HTMLVideoElement, style: HdrStyle) => Promise<boolean>;
   destroy: () => void;
 }
 
@@ -39,8 +50,8 @@ struct Params {
   lumaWeight: f32,
   debandThreshold: f32,
   debandRadius: f32,
-  _pad0: f32,
-  _pad1: f32,
+  enableHdr: f32,
+  frameSeed: f32,
 }
 
 @group(0) @binding(0) var srcTex: texture_2d<f32>;
@@ -118,7 +129,7 @@ fn fsMain(in: VsOut) -> @location(0) vec4<f32> {
   let pt = vec2<f32>(1.0) / max(texDims, vec2<f32>(1.0));
   let center = textureSampleLevel(srcTex, srcSampler, in.uv, 0.0).rgb;
 
-  // 1-iteration 4-tap libplacebo-style deband in gamma space before HDR expansion.
+  // 1-iteration 4-tap libplacebo-style deband in gamma space before HDR expansion or SDR dithering.
   let p = floor(in.pos.xy);
   let h1 = hash12(p);
   let h2 = hash12(p + vec2<f32>(17.13, 31.71));
@@ -136,24 +147,92 @@ fn fsMain(in: VsOut) -> @location(0) vec4<f32> {
   let bound = vec3<f32>(params.debandThreshold);
   let debanded = safeRgb(select(avg, center, diff > bound));
 
-  // Decode WebSR gamma sRGB output into linear light for ITMO.
-  let lin = srgbToLinear(debanded);
+  if (params.enableHdr > 0.5) {
+    // Decode WebSR gamma sRGB output into linear light for ITMO.
+    let lin = srgbToLinear(debanded);
 
-  // Filoppi/PumboAutoHDR AdvancedAutoHDR.fx AUTO_HDR_METHOD == 6 (MaxG3D):
-  // hue-conserving blend of max channel and BT.709 luminance (lerp(max, Y, 2/3)).
-  let yLin = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
-  let maxC = max(lin.r, max(lin.g, lin.b));
-  let sdrRatio = max(mix(maxC, yLin, params.lumaWeight), params.shoulderStart);
-  let shoulderRatio = 1.0 - max(1.0 - sdrRatio, 0.0) / max(1.0 - params.shoulderStart, 0.0001);
-  let extraRatio = pow(max(shoulderRatio, 0.0), params.shoulderPow) * (params.maxWhite - 1.0);
-  let scale = select(1.0, (sdrRatio + extraRatio) / sdrRatio, sdrRatio > 0.000001);
-  let hdrLin = lin * scale;
+    // Filoppi/PumboAutoHDR AdvancedAutoHDR.fx AUTO_HDR_METHOD == 6 (MaxG3D):
+    // hue-conserving blend of max channel and BT.709 luminance (lerp(max, Y, 2/3)).
+    let yLin = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let maxC = max(lin.r, max(lin.g, lin.b));
+    let sdrRatio = max(mix(maxC, yLin, params.lumaWeight), params.shoulderStart);
+    let shoulderRatio = 1.0 - max(1.0 - sdrRatio, 0.0) / max(1.0 - params.shoulderStart, 0.0001);
+    let extraRatio = pow(max(shoulderRatio, 0.0), params.shoulderPow) * (params.maxWhite - 1.0);
+    let scale = select(1.0, (sdrRatio + extraRatio) / sdrRatio, sdrRatio > 0.000001);
+    let hdrLin = lin * scale;
 
-  // Re-encode with extended sRGB OETF for rgba16float + colorSpace:"srgb" + toneMapping:{mode:"extended"}.
-  let outRgb = safeRgb(linearToSrgb(hdrLin));
-  return vec4<f32>(outRgb, 1.0);
+    // Re-encode with extended sRGB OETF for rgba16float + colorSpace:"srgb" + toneMapping:{mode:"extended"}.
+    let outRgb = safeRgb(linearToSrgb(hdrLin));
+    return vec4<f32>(outRgb, 1.0);
+  }
+
+  // SDR path: preserve pure #000000 pixels (e.g. OLED letterbox bars) and apply zero-mean TPDF dithering.
+  let sdrClamped = clamp(debanded, vec3<f32>(0.0), vec3<f32>(1.0));
+  let maxCh = max(sdrClamped.r, max(sdrClamped.g, sdrClamped.b));
+  if (maxCh <= 0.0005) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  let seedOff = vec2<f32>(params.frameSeed * 13.37, params.frameSeed * 29.71);
+  let r1 = hash12(p + seedOff + vec2<f32>(7.19, 43.27));
+  let r2 = hash12(p + seedOff + vec2<f32>(53.41, 11.83));
+  let tpdf = (r1 - r2) * (1.0 / 255.0);
+  let outSdr = clamp(sdrClamped + vec3<f32>(tpdf), vec3<f32>(0.0), vec3<f32>(1.0));
+  return vec4<f32>(outSdr, 1.0);
 }
 `;
+
+function pushErrorScopes(device: any): boolean {
+  if (!device || typeof device.pushErrorScope !== "function") {
+    return false;
+  }
+  try {
+    device.pushErrorScope("validation");
+    device.pushErrorScope("out-of-memory");
+    device.pushErrorScope("internal");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function popErrorScopes(
+  device: any,
+  pushed: boolean
+): Promise<string | null> {
+  if (!pushed || !device || typeof device.popErrorScope !== "function") {
+    return null;
+  }
+  try {
+    const [eInternal, eOom, eVal] = await Promise.all([
+      device.popErrorScope(),
+      device.popErrorScope(),
+      device.popErrorScope(),
+    ]);
+    const first = eVal || eOom || eInternal;
+    return first ? String(first.message || first) : null;
+  } catch (err: any) {
+    return String(err?.message || err || "WebGPU error scope failure");
+  }
+}
+
+function verifyExtendedHdrConfiguration(context: any): boolean {
+  if (!context || typeof context.getConfiguration !== "function") {
+    return false;
+  }
+  try {
+    const cfg = context.getConfiguration();
+    return Boolean(
+      cfg &&
+        cfg.format === "rgba16float" &&
+        cfg.toneMapping &&
+        cfg.toneMapping.mode === "extended"
+    );
+  } catch {
+    return false;
+  }
+}
+
+let hdrProbePromise: Promise<boolean> | null = null;
 
 export function isHdrDisplaySupported(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -210,11 +289,98 @@ export function watchHdrDisplayChange(
   }
 }
 
+/**
+ * Probes whether this browser actually grants an rgba16float + extended toneMapping
+ * WebGPU canvas configuration on an HDR display. Cached once run on an HDR display.
+ */
+export function probeExtendedHdrWebGpu(): Promise<boolean> {
+  if (!isHdrDisplaySupported()) {
+    return Promise.resolve(false);
+  }
+  const gpuApi = typeof navigator !== "undefined" ? (navigator as any).gpu : null;
+  if (!gpuApi || typeof gpuApi.requestAdapter !== "function") {
+    return Promise.resolve(false);
+  }
+  if (hdrProbePromise) {
+    return hdrProbePromise;
+  }
+
+  hdrProbePromise = (async (): Promise<boolean> => {
+    let device: any = null;
+    let ctx: any = null;
+    let testCanvas: HTMLCanvasElement | null = null;
+    try {
+      const adapter = await gpuApi.requestAdapter();
+      if (!adapter || typeof adapter.requestDevice !== "function") {
+        return false;
+      }
+      device = await adapter.requestDevice();
+      if (!device) {
+        return false;
+      }
+      testCanvas = document.createElement("canvas");
+      testCanvas.width = 1;
+      testCanvas.height = 1;
+      ctx = testCanvas.getContext("webgpu");
+      if (!ctx || typeof ctx.configure !== "function") {
+        return false;
+      }
+      const pushed = pushErrorScopes(device);
+      let ok = false;
+      try {
+        ctx.configure({
+          device,
+          format: "rgba16float",
+          colorSpace: "srgb",
+          toneMapping: { mode: "extended" },
+          alphaMode: "premultiplied",
+        });
+        ok = verifyExtendedHdrConfiguration(ctx);
+      } catch {
+        ok = false;
+      }
+      const scopeErr = await popErrorScopes(device, pushed);
+      return ok && !scopeErr;
+    } catch {
+      return false;
+    } finally {
+      if (ctx) {
+        try {
+          ctx.unconfigure?.();
+        } catch {}
+      }
+      if (device) {
+        try {
+          device.destroy?.();
+        } catch {}
+      }
+      if (testCanvas) {
+        try {
+          testCanvas.width = 1;
+          testCanvas.height = 1;
+        } catch {}
+      }
+    }
+  })();
+
+  return hdrProbePromise;
+}
+
 export async function createHdrPostProcessor(
   device: any,
-  canvas: HTMLCanvasElement
+  canvas: HTMLCanvasElement,
+  options?: HdrPostProcessorOptions
 ): Promise<HdrPostProcessorController | null> {
   if (!device || !canvas) return null;
+
+  const mode: PostProcessMode = options?.mode === "sdr" ? "sdr" : "hdr";
+  const gpuApi = typeof navigator !== "undefined" ? (navigator as any).gpu : null;
+  const targetFormat =
+    mode === "hdr"
+      ? "rgba16float"
+      : gpuApi && typeof gpuApi.getPreferredCanvasFormat === "function"
+      ? gpuApi.getPreferredCanvasFormat()
+      : "bgra8unorm";
 
   let context: any = null;
   try {
@@ -226,15 +392,36 @@ export async function createHdrPostProcessor(
     return null;
   }
 
+  const initScopes = pushErrorScopes(device);
+
   try {
-    context.configure({
-      device,
-      format: "rgba16float",
-      colorSpace: "srgb",
-      toneMapping: { mode: "extended" },
-      alphaMode: "premultiplied",
-    });
+    if (mode === "hdr") {
+      context.configure({
+        device,
+        format: "rgba16float",
+        colorSpace: "srgb",
+        toneMapping: { mode: "extended" },
+        alphaMode: "premultiplied",
+      });
+      if (!verifyExtendedHdrConfiguration(context)) {
+        await popErrorScopes(device, initScopes);
+        try {
+          context.unconfigure?.();
+        } catch {}
+        return null;
+      }
+    } else {
+      context.configure({
+        device,
+        format: targetFormat,
+        alphaMode: "premultiplied",
+      });
+    }
   } catch {
+    await popErrorScopes(device, initScopes);
+    try {
+      context.unconfigure?.();
+    } catch {}
     return null;
   }
 
@@ -255,20 +442,39 @@ export async function createHdrPostProcessor(
     PUMBO_AUTOHDR_PARAMS.lumaWeight,
     PUMBO_AUTOHDR_PARAMS.debandThreshold,
     PUMBO_AUTOHDR_PARAMS.debandRadius,
-    0,
+    mode === "hdr" ? 1 : 0,
     0,
   ]);
+  const frameSeedBuf = new Float32Array(1);
+  let frameCounter = 0;
+
   let uniformBuffer: any = null;
   let sampler: any = null;
   let pipeline: any = null;
   let outputTexture: any = null;
   let outputW = 0;
   let outputH = 0;
+  let videoInputTexture: any = null;
+  let videoInputW = 0;
+  let videoInputH = 0;
   let cachedBindGroup: any = null;
   let cachedBindTex: any = null;
   let destroyed = false;
 
+  const onUncapturedError = (ev: any) => {
+    if (destroyed || !options?.onUncapturedError) return;
+    const msg = String(ev?.error?.message || ev?.message || "WebGPU uncaptured error");
+    options.onUncapturedError(msg);
+  };
+  let uncapturedListenerAttached = false;
+
   const cleanupResources = () => {
+    if (uncapturedListenerAttached && typeof device.removeEventListener === "function") {
+      try {
+        device.removeEventListener("uncapturederror", onUncapturedError);
+      } catch {}
+      uncapturedListenerAttached = false;
+    }
     cachedBindGroup = null;
     cachedBindTex = null;
     if (outputTexture) {
@@ -276,6 +482,12 @@ export async function createHdrPostProcessor(
         outputTexture.destroy?.();
       } catch {}
       outputTexture = null;
+    }
+    if (videoInputTexture) {
+      try {
+        videoInputTexture.destroy?.();
+      } catch {}
+      videoInputTexture = null;
     }
     if (uniformBuffer) {
       try {
@@ -292,7 +504,7 @@ export async function createHdrPostProcessor(
 
   try {
     const shaderModule = device.createShaderModule({
-      label: "101movies-hdr-itmo",
+      label: mode === "hdr" ? "101movies-hdr-itmo" : "101movies-sdr-deband",
       code: HDR_WGSL_SHADER,
     });
 
@@ -302,6 +514,7 @@ export async function createHdrPostProcessor(
         ? info.messages.find((m: any) => m?.type === "error")
         : null;
       if (firstErr) {
+        await popErrorScopes(device, initScopes);
         cleanupResources();
         return null;
       }
@@ -315,14 +528,14 @@ export async function createHdrPostProcessor(
     });
 
     uniformBuffer = device.createBuffer({
-      label: "101movies-hdr-params",
+      label: "101movies-post-params",
       size: uniformData.byteLength,
       usage: uniformBufUsage,
     });
     device.queue.writeBuffer(uniformBuffer, 0, uniformData);
 
     const pipelineDesc = {
-      label: "101movies-hdr-pipeline",
+      label: mode === "hdr" ? "101movies-hdr-pipeline" : "101movies-sdr-pipeline",
       layout: "auto",
       vertex: {
         module: shaderModule,
@@ -331,7 +544,7 @@ export async function createHdrPostProcessor(
       fragment: {
         module: shaderModule,
         entryPoint: "fsMain",
-        targets: [{ format: "rgba16float" }],
+        targets: [{ format: targetFormat }],
       },
       primitive: {
         topology: "triangle-list",
@@ -342,11 +555,115 @@ export async function createHdrPostProcessor(
         ? await device.createRenderPipelineAsync(pipelineDesc)
         : device.createRenderPipeline(pipelineDesc);
   } catch {
+    await popErrorScopes(device, initScopes);
     cleanupResources();
     return null;
   }
 
+  const initErr = await popErrorScopes(device, initScopes);
+  if (initErr) {
+    cleanupResources();
+    return null;
+  }
+
+  if (options?.onUncapturedError && typeof device.addEventListener === "function") {
+    try {
+      device.addEventListener("uncapturederror", onUncapturedError);
+      uncapturedListenerAttached = true;
+    } catch {}
+  }
+
+  const ensureVideoInputTexture = (width: number, height: number): any => {
+    if (destroyed) return null;
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round(height));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (!videoInputTexture || videoInputW !== w || videoInputH !== h) {
+      if (videoInputTexture) {
+        try {
+          videoInputTexture.destroy?.();
+        } catch {}
+        videoInputTexture = null;
+      }
+      cachedBindGroup = null;
+      cachedBindTex = null;
+      videoInputTexture = device.createTexture({
+        label: "101movies-video-hdr-input",
+        size: [w, h],
+        format: "rgba8unorm",
+        usage: outputTexUsage,
+      });
+      videoInputW = w;
+      videoInputH = h;
+    }
+    return videoInputTexture;
+  };
+
+  const render = (srcTexture: any, _style: HdrStyle): void => {
+    if (destroyed || !srcTexture || !pipeline || !uniformBuffer || !sampler) {
+      return;
+    }
+
+    if (mode === "sdr") {
+      frameCounter = (frameCounter + 1) & 63;
+      frameSeedBuf[0] = frameCounter;
+      device.queue.writeBuffer(uniformBuffer, 28, frameSeedBuf);
+    }
+
+    if (!cachedBindGroup || cachedBindTex !== srcTexture) {
+      cachedBindGroup = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: srcTexture.createView() },
+          { binding: 1, resource: sampler },
+          { binding: 2, resource: { buffer: uniformBuffer } },
+        ],
+      });
+      cachedBindTex = srcTexture;
+    }
+
+    const targetView = context.getCurrentTexture().createView();
+    const encoder = device.createCommandEncoder({
+      label: mode === "hdr" ? "101movies-hdr-encoder" : "101movies-sdr-encoder",
+    });
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: targetView,
+          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          loadOp: "clear",
+          storeOp: "store",
+        },
+      ],
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, cachedBindGroup);
+    pass.draw(3, 1, 0, 0);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  };
+
+  const renderVideoFrame = (video: HTMLVideoElement, style: HdrStyle): void => {
+    if (destroyed) return;
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    if (w <= 0 || h <= 0) return;
+    const tex = ensureVideoInputTexture(w, h);
+    if (!tex) return;
+    device.queue.copyExternalImageToTexture(
+      { source: video, flipY: false },
+      { texture: tex, colorSpace: "srgb" },
+      [Math.max(1, Math.round(w)), Math.max(1, Math.round(h))]
+    );
+    render(tex, style);
+  };
+
   return {
+    getMode: () => mode,
+
     ensureOutputTexture(width: number, height: number): any {
       if (destroyed) return null;
       const w = Math.max(1, Math.round(width));
@@ -365,7 +682,7 @@ export async function createHdrPostProcessor(
         cachedBindGroup = null;
         cachedBindTex = null;
         outputTexture = device.createTexture({
-          label: "101movies-websr-hdr-input",
+          label: "101movies-websr-post-input",
           size: [w, h],
           format: "rgba16float",
           usage: outputTexUsage,
@@ -376,42 +693,36 @@ export async function createHdrPostProcessor(
       return outputTexture;
     },
 
-    render(srcTexture: any, _style: HdrStyle): void {
-      if (destroyed || !srcTexture || !pipeline || !uniformBuffer || !sampler) {
-        return;
-      }
+    ensureVideoInputTexture,
 
-      if (!cachedBindGroup || cachedBindTex !== srcTexture) {
-        cachedBindGroup = device.createBindGroup({
-          layout: pipeline.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: srcTexture.createView() },
-            { binding: 1, resource: sampler },
-            { binding: 2, resource: { buffer: uniformBuffer } },
-          ],
-        });
-        cachedBindTex = srcTexture;
-      }
+    render,
 
-      const targetView = context.getCurrentTexture().createView();
-      const encoder = device.createCommandEncoder({
-        label: "101movies-hdr-encoder",
-      });
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [
-          {
-            view: targetView,
-            clearValue: { r: 0, g: 0, b: 0, a: 1 },
-            loadOp: "clear",
-            storeOp: "store",
-          },
-        ],
-      });
-      pass.setPipeline(pipeline);
-      pass.setBindGroup(0, cachedBindGroup);
-      pass.draw(3, 1, 0, 0);
-      pass.end();
-      device.queue.submit([encoder.finish()]);
+    async renderValidatedFirstFrame(srcTexture: any, style: HdrStyle): Promise<boolean> {
+      if (destroyed) return false;
+      const pushed = pushErrorScopes(device);
+      try {
+        render(srcTexture, style);
+      } catch (err) {
+        await popErrorScopes(device, pushed);
+        throw err;
+      }
+      const err = await popErrorScopes(device, pushed);
+      return !destroyed && !err;
+    },
+
+    renderVideoFrame,
+
+    async renderVideoFrameValidated(video: HTMLVideoElement, style: HdrStyle): Promise<boolean> {
+      if (destroyed) return false;
+      const pushed = pushErrorScopes(device);
+      try {
+        renderVideoFrame(video, style);
+      } catch (err) {
+        await popErrorScopes(device, pushed);
+        throw err;
+      }
+      const err = await popErrorScopes(device, pushed);
+      return !destroyed && !err;
     },
 
     destroy(): void {

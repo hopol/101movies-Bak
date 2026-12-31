@@ -278,10 +278,14 @@ export function mount(container: HTMLElement): ViewCleanup {
   };
 
   const goPrev = () => {
+    const loading = mediaType === "movie" ? loadingMovies : loadingTV;
+    if (loading) return;
     if (page > 0) setPage(page - 1);
   };
 
   const goNext = () => {
+    const loading = mediaType === "movie" ? loadingMovies : loadingTV;
+    if (loading) return;
     const activeItems = mediaType === "movie" ? trendingMovies : trendingTV;
     const itemsPerPage = gridState.colsPerRow * gridState.rowsPerPage;
     const totalCount = activeItems.length + (hasLeadingMoveCard() ? 1 : 0);

@@ -957,25 +957,12 @@ function buildVodResolveKey(
   return `${type}_${id}_${kw}_${dis}`;
 }
 
-export function parseM3u8Resolution(text: string): string | undefined {
-  const resMatch = text.match(/RESOLUTION=(\d+)x(\d+)/i);
-  if (!resMatch) return undefined;
-  const w = parseInt(resMatch[1], 10);
-  const h = parseInt(resMatch[2], 10);
-  if (w >= 3800 || h >= 2000) return "4K";
-  if (w >= 2400 || h >= 1400) return "2K";
-  if (w >= 1800 || h >= 800) return "1080P";
-  if (w >= 1200 || h >= 600) return "720P";
-  return undefined;
-}
-
 /**
  * Pre-warms the top resolved .m3u8 manifest in the background so HLS playback starts immediately.
  */
 export function prewarmStreamManifests(
   sources: ResolvedStreamSource[],
-  signal?: AbortSignal,
-  onQuality?: (sourceId: string, quality: string) => void
+  signal?: AbortSignal
 ): void {
   if (!sources || sources.length === 0) return;
 
@@ -987,10 +974,6 @@ export function prewarmStreamManifests(
 
   const rawUrl = firstM3u8Source.episodes[0].url;
   const proxyAuth = firstM3u8Source.episodes[0].proxyAuth;
-  const cachedQuality = manifestResolutionCache.get(rawUrl);
-  if (cachedQuality) {
-    onQuality?.(firstM3u8Source.sourceId, cachedQuality);
-  }
 
   if (prewarmedManifests.has(rawUrl)) return;
   addBoundedSet(prewarmedManifests, rawUrl);
@@ -1018,12 +1001,7 @@ export function prewarmStreamManifests(
   fetch(fetchUrl, { signal: combinedSignal })
     .then(async (res) => {
       if (!res.ok) return;
-      const text = await res.text();
-      const detected = parseM3u8Resolution(text);
-      if (detected) {
-        setBoundedCache(manifestResolutionCache, rawUrl, detected, 150);
-        onQuality?.(firstM3u8Source.sourceId, detected);
-      }
+      await res.text();
     })
     .catch(() => {
       // Allow future retry if aborted early
@@ -1080,7 +1058,7 @@ function normalizeSearchQuery(query: string): {
 }
 
 function buildSearchPath(trimmedQuery: string): string {
-  return `/api/tmdb/search?q=${encodeURIComponent(trimmedQuery)}&v=16`;
+  return `/api/tmdb/search?q=${encodeURIComponent(trimmedQuery)}&v=18`;
 }
 
 function buildDetailsPath(type: "movie" | "tv", id: string): string {

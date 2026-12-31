@@ -602,7 +602,7 @@ async function dbInsertUniqueCode(
         return code;
       }
     } catch (err) {
-      if (err instanceof RemoteD1Error && (err.status === 429 || err.status === 503)) {
+      if (err instanceof RemoteD1Error) {
         throw err;
       }
       // Retry if another concurrent request holds an active 4-digit code

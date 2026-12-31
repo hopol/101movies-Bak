@@ -1,6 +1,14 @@
 // Targeted runtime polyfills for legacy Smart TV browsers (e.g., Samsung Tizen 3.0/4.0, Chromium 47/56).
 // Every guard is a no-op on modern desktop and mobile browsers.
 
+// Capture engine generation BEFORE polyfills install so HlsPlayer can disable blob Web Workers on Chrome < 47 / Tizen 3.0.
+export const IS_LEGACY_ES5_ENGINE: boolean =
+  typeof Array.prototype.includes !== "function" ||
+  typeof Array.from !== "function" ||
+  typeof Object.assign !== "function" ||
+  typeof Promise === "undefined" ||
+  (typeof window !== "undefined" && typeof window.fetch !== "function");
+
 // 0. Core ES5 runtime shims for Tizen 3.0 (which strips Object.assign, Number.*, Map, Set, Promise)
 if (typeof (Object as any).assign !== "function") {
   (Object as any).assign = function (target: any) {
@@ -221,6 +229,31 @@ if (typeof Symbol === "undefined") {
     typeof window !== "undefined" ? window : globalThis
   ) as any;
   globalObj.Symbol = { toPrimitive: "@@toPrimitive" };
+}
+
+if (
+  typeof Node !== "undefined" &&
+  Node.prototype &&
+  !("isConnected" in Node.prototype)
+) {
+  Object.defineProperty(Node.prototype, "isConnected", {
+    configurable: true,
+    get(this: Node): boolean {
+      const doc =
+        this.ownerDocument ||
+        (typeof document !== "undefined" ? document : null);
+      if (!doc) return false;
+      if (typeof doc.contains === "function") {
+        return doc.contains(this);
+      }
+      let cur: Node | null = this;
+      while (cur) {
+        if (cur === doc) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    },
+  });
 }
 
 if (
@@ -687,6 +720,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
       constructor(
         init?: string | string[][] | Record<string, string> | URLSearchParams
       ) {
+        const safeDecode = (s: string): string => {
+          const sp = s.replace(/\+/g, " ");
+          try {
+            return decodeURIComponent(sp);
+          } catch {
+            return sp;
+          }
+        };
         if (typeof init === "string") {
           const raw = init.charAt(0) === "?" ? init.slice(1) : init;
           if (raw) {
@@ -697,10 +738,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
               const eqIdx = part.indexOf("=");
               const k = eqIdx === -1 ? part : part.slice(0, eqIdx);
               const v = eqIdx === -1 ? "" : part.slice(eqIdx + 1);
-              this.append(
-                decodeURIComponent(k.replace(/\+/g, " ")),
-                decodeURIComponent(v.replace(/\+/g, " "))
-              );
+              this.append(safeDecode(k), safeDecode(v));
             }
           }
         } else if (Array.isArray(init)) {

@@ -14,11 +14,12 @@ Official promo video (Chinese UI showcase) and 16:9 cover assets for creators, t
 | --- | --- | --- | --- | --- | --- |
 | `101movies-promo-4k.mp4` | 3840x2160, H.264 30fps + AAC | 70.9s | 122.1 MB | B 站 4K、二次剪辑母带 | [下载 4K 原片](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-promo-4k.mp4) |
 | `101movies-promo-1080p.mp4` | 1920x1080, H.264 30fps + AAC | 70.9s | 28.3 MB | 快速下载、抖音/小红书、自动化流程 | [下载 1080p 版](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-promo-1080p.mp4) |
-| `101movies-cover-16x9.png` | 1920x1080, PNG 无损 | - | 1.33 MB | 二次设计、高清封面 | [下载 PNG 封面](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.png) |
-| `101movies-cover-16x9.jpg` | 1920x1080, JPEG | - | 340 KB | 直接上传封面、图文配图 | [下载 JPG 封面](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.jpg)（仓库内：[`docs/promo-cover-16x9.jpg`](docs/promo-cover-16x9.jpg)） |
+| `101movies-cover-16x9.png` | 1920x1080, PNG 无损 | - | 1.37 MB | 二次设计、高清封面（通用品牌版） | [下载 PNG 封面](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.png) |
+| `101movies-cover-16x9.jpg` | 1920x1080, JPEG | - | 230 KB | 直接上传封面、图文配图（通用品牌版） | [下载 JPG 封面](https://github.com/dexterchock/101movies/releases/download/media-kit/101movies-cover-16x9.jpg)（仓库内：[`docs/promo-cover-16x9.jpg`](docs/promo-cover-16x9.jpg)） |
 
 ## 仓库内界面截图与矢量图 / UI Assets
 
+### 英文界面 / English UI
 - 站点总览截图：[`docs/preview.png`](docs/preview.png)
 - 播放器控制栏：[`docs/ui-player-controls.svg`](docs/ui-player-controls.svg)
 - 多季整合与多源切换：[`docs/ui-episodes.svg`](docs/ui-episodes.svg)
@@ -26,6 +27,15 @@ Official promo video (Chinese UI showcase) and 16:9 cover assets for creators, t
 - 一起看房间与底部入口：[`docs/ui-watch-party-room.svg`](docs/ui-watch-party-room.svg)
 - 一起看播放器互动表情：[`docs/ui-watch-party-player.svg`](docs/ui-watch-party-player.svg)
 - Android TV 电视端界面：[`docs/ui-android-tv.png`](docs/ui-android-tv.png)
+
+### 中文界面 / Simplified Chinese UI
+- 站点总览截图：[`docs/preview-zh.png`](docs/preview-zh.png)
+- 播放器控制栏（含弹幕）：[`docs/ui-player-controls-zh.svg`](docs/ui-player-controls-zh.svg)
+- 多季整合与多源切换：[`docs/ui-episodes-zh.svg`](docs/ui-episodes-zh.svg)
+- 跨设备同步：[`docs/ui-sync-zh.svg`](docs/ui-sync-zh.svg)
+- 一起看房间与底部入口：[`docs/ui-watch-party-room-zh.svg`](docs/ui-watch-party-room-zh.svg)
+- 一起看播放器互动表情：[`docs/ui-watch-party-player-zh.svg`](docs/ui-watch-party-player-zh.svg)
+- Android TV 电视端界面：[`docs/ui-android-tv-zh.png`](docs/ui-android-tv-zh.png)
 
 ## 使用说明 / Usage & Attribution
 
@@ -41,7 +51,7 @@ Free to repost, clip, re-edit, add voiceover, or use as cover art when introduci
 - **电脑端一起看（Watch Party）**：免账号 P2P 同步观影，支持 6 位房间号与链接邀请、实时漂浮表情、Smart Ready-Hold 同步起播与房主自动交接。
 - **电脑端播放器增强**：AI 画质增强（实时 2x 超分、去色带、HDR 显示器自动 HDR）、5.1 / 7.1 环绕声上混、悬停进度条实时预览、弹幕。
 - **多季多源与同步**：多季剧集/番剧整合在同一页面，自动过滤插播广告并支持自动换源；4 位临时配对码跨设备同步观看历史、进度与收藏。
-- **全平台适配**：适配手机、平板、电脑、约 34 KB 的 Android TV APK（[Releases Latest](https://github.com/dexterchock/101movies/releases/latest)）以及老旧智能电视（如 Samsung Tizen 4.0 / Chromium 56）。
+- **全平台适配**：适配手机、平板、电脑、约 58 KB 的 Android TV APK（[Releases Latest](https://github.com/dexterchock/101movies/releases/latest)）以及老旧智能电视（如 Samsung Tizen 4.0 / Chromium 56）。
 
 ## 机器可读索引 / Machine-Readable Index
 

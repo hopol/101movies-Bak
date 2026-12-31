@@ -1,4 +1,5 @@
 import { Resvg } from "@cf-wasm/resvg/workerd";
+import { buildApiCacheHeaders } from "../../../_shared/cacheHeaders";
 import { buildMovieOgSvg, extractOgCardInput } from "../../../_shared/ogCard";
 import { fetchOgMediaMetadata, getTmdbKey } from "../../../_shared/tmdb";
 
@@ -98,7 +99,12 @@ export const onRequestGet: PagesFunction = async (context) => {
       status: 200,
       headers: {
         "Content-Type": "image/png",
-        "Cache-Control": `public, max-age=86400, s-maxage=${OG_IMAGE_CACHE_TTL}, stale-while-revalidate=86400`,
+        ...buildApiCacheHeaders({
+          browser: 86400,
+          edge: OG_IMAGE_CACHE_TTL,
+          swr: 86400,
+          sie: 86400,
+        }),
       },
     });
 

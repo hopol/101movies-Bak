@@ -2,7 +2,14 @@ import { api } from "../api";
 import { isZh, t } from "../i18n";
 import { icons } from "../icons";
 import type { MediaItem } from "../types";
-import { cn, escapeHtml, resolveMediaItemType } from "../utils";
+import {
+  cn,
+  escapeHtml,
+  getTmdbImageOrigin,
+  isLegacyAndroidCertEnvironment,
+  markPreferHttpTmdbImages,
+  resolveMediaItemType,
+} from "../utils";
 import { preloadHlsLibrary } from "./HlsPlayer";
 
 export interface MediaCardOptions {
@@ -82,9 +89,11 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
     if (isPriority) {
       img.setAttribute("fetchpriority", "high");
     }
+    let tmdbOrigin = getTmdbImageOrigin();
+    let retriedHttp = tmdbOrigin.indexOf("http://") === 0;
     img.sizes = buildPosterSizes(colsPerRow);
-    img.srcset = `https://image.tmdb.org/t/p/w342${item.poster_path} 342w, https://image.tmdb.org/t/p/w500${item.poster_path} 500w`;
-    img.src = `https://image.tmdb.org/t/p/w500${item.poster_path}`;
+    img.srcset = `${tmdbOrigin}/t/p/w342${item.poster_path} 342w, ${tmdbOrigin}/t/p/w500${item.poster_path} 500w`;
+    img.src = `${tmdbOrigin}/t/p/w500${item.poster_path}`;
     let retriedW342 = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const clearRetryTimer = () => {
@@ -97,13 +106,24 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
       "load",
       () => {
         clearRetryTimer();
+        if (retriedHttp) {
+          markPreferHttpTmdbImages();
+        }
         posterBox.classList.remove("is-loading");
       },
-      { signal, once: true }
+      { signal }
     );
     img.addEventListener(
       "error",
       () => {
+        if (!retriedHttp && isLegacyAndroidCertEnvironment()) {
+          retriedHttp = true;
+          tmdbOrigin = "http://image.tmdb.org";
+          clearRetryTimer();
+          img.removeAttribute("srcset");
+          img.src = `${tmdbOrigin}/t/p/w500${item.poster_path}`;
+          return;
+        }
         if (!retriedW342) {
           retriedW342 = true;
           clearRetryTimer();
@@ -111,7 +131,7 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
             retryTimer = null;
             if (signal.aborted || !img.isConnected) return;
             img.removeAttribute("srcset");
-            img.src = `https://image.tmdb.org/t/p/w342${item.poster_path}`;
+            img.src = `${tmdbOrigin}/t/p/w342${item.poster_path}`;
           }, 400);
           return;
         }
@@ -178,7 +198,7 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
 
   card.append(posterBox, meta);
 
-  // 280ms debounced hover/focus preloads lightweight details; pointerdown kicks off heavy VOD resolution
+  // 450ms debounced hover/focus preloads lightweight details; pointerdown kicks off heavy VOD resolution
   let intentTimer: ReturnType<typeof setTimeout> | null = null;
 
   const schedulePrefetch = () => {
@@ -188,7 +208,7 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
       intentTimer = null;
       if (signal?.aborted || !card.isConnected) return;
       api.prefetchMediaDetails(type, String(item.id));
-    }, 280);
+    }, 450);
   };
 
   const cancelPrefetch = () => {

@@ -7,5 +7,7 @@ Allow: /favicon-32x32.png
 Allow: /apple-touch-icon.png
 Allow: /android-chrome-192x192.png
 Allow: /android-chrome-512x512.png
+Allow: /og-image.png
 Allow: /site.webmanifest
+Allow: /7f4c9a2e1b8d4065a3e91c7d2f5b8e41.txt
 Disallow: /

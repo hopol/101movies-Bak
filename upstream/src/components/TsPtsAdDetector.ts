@@ -20,6 +20,10 @@ const RESUME_BACK_TOLERANCE_SEC = 3.5;
 const RESUME_FWD_TOLERANCE_SEC = 18.0;
 const CONTINUITY_TOLERANCE_SEC = 3.5;
 const MIN_RANGE_DURATION_SEC = 0.5;
+const MIN_CONSERVATION_AD_DUR_SEC = 4.0;
+const CONSERVATION_TOLERANCE_SEC = 2.5;
+const CONSERVATION_MAX_ERR_RATIO = 0.35;
+const MIN_CONSERVATION_OFFSET_JUMP_SEC = 5.0;
 
 // Playback skip & anti-loop tuning
 const SKIP_EPSILON_SEC = 0.06;
@@ -52,6 +56,7 @@ export interface TsPtsAdDetectorController {
   onTimeUpdate: () => void;
   onSeek: () => void;
   onPlaybackStateChange: () => void;
+  isInternalSkip: () => boolean;
   getConfirmedRanges: () => ConfirmedAdRange[];
   reset: () => void;
   destroy: () => void;
@@ -423,17 +428,12 @@ export function createTsPtsAdDetector(
     return true;
   };
 
-  const tryDetectEndingAt = (
+  const tryDetectLowPtsEndingAt = (
     levelState: LevelPtsState,
     level: number,
-    postSn: number
+    postSn: number,
+    postAd: FragPtsEntry
   ): boolean => {
-    const postAd = getEntryOrSameCcEstimate(levelState, level, postSn);
-    if (!postAd) return false;
-    if (postAd.rawPts < MIN_MAIN_PTS_SEC || postAd.rawPts >= TS_PTS_WRAP_SEC - 100) {
-      return false;
-    }
-
     let startSn = -1;
     const endSn = postSn - 1;
     let segCount = 0;
@@ -542,6 +542,112 @@ export function createTsPtsAdDetector(
       startTime: firstAd.start,
       endTime: postAd.start,
     });
+  };
+
+  // Rule 3: Bracketed PTS timeline conservation for high-PTS / upward-jump spliced ads
+  const tryDetectConservationEndingAt = (
+    levelState: LevelPtsState,
+    level: number,
+    postSn: number,
+    postAd: FragPtsEntry
+  ): boolean => {
+    if (postSn <= 1) return false;
+    const lastAd = getEntryOrSameCcEstimate(levelState, level, postSn - 1);
+    if (
+      !lastAd ||
+      lastAd.start < MIN_MAIN_TIME_SEC ||
+      lastAd.rawPts >= TS_PTS_WRAP_SEC - 100 ||
+      Math.abs(lastAd.rawPts + lastAd.duration - postAd.rawPts) <=
+        CONTINUITY_TOLERANCE_SEC
+    ) {
+      return false;
+    }
+
+    const postOffset = postAd.rawPts - postAd.start;
+    const suspectSegs: FragPtsEntry[] = [];
+    let totalDur = 0;
+
+    for (
+      let k = postSn - 1;
+      k >= Math.max(0, postSn - MAX_AD_SEGMENTS - 1);
+      k--
+    ) {
+      const seg = getEntryOrSameCcEstimate(levelState, level, k);
+      if (
+        !seg ||
+        seg.start < MIN_MAIN_TIME_SEC ||
+        seg.rawPts >= TS_PTS_WRAP_SEC - 100
+      ) {
+        break;
+      }
+
+      if (suspectSegs.length >= 1) {
+        if (
+          seg.rawPts >= MIN_MAIN_PTS_SEC &&
+          totalDur >= MIN_CONSERVATION_AD_DUR_SEC &&
+          totalDur <= MAX_AD_DURATION_SEC
+        ) {
+          const preAdEndPts = seg.rawPts + seg.duration;
+          const conservationTol = Math.min(
+            CONSERVATION_TOLERANCE_SEC,
+            totalDur * CONSERVATION_MAX_ERR_RATIO
+          );
+          if (Math.abs(postAd.rawPts - preAdEndPts) <= conservationTol) {
+            const preOffset = seg.rawPts - seg.start;
+            let allOffTimeline = true;
+            for (let i = 0; i < suspectSegs.length; i++) {
+              const adSeg = suspectSegs[i];
+              const segOffset = adSeg.rawPts - adSeg.start;
+              if (
+                Math.abs(segOffset - preOffset) < MIN_CONSERVATION_OFFSET_JUMP_SEC ||
+                Math.abs(segOffset - postOffset) < MIN_CONSERVATION_OFFSET_JUMP_SEC
+              ) {
+                allOffTimeline = false;
+                break;
+              }
+            }
+            if (allOffTimeline) {
+              const firstAd = suspectSegs[suspectSegs.length - 1];
+              return upsertConfirmedRange(levelState, {
+                level,
+                startSn: k + 1,
+                endSn: postSn - 1,
+                resumeSn: postSn,
+                startTime: firstAd.start,
+                endTime: postAd.start,
+              });
+            }
+          }
+        }
+      }
+
+      if (
+        suspectSegs.length >= MAX_AD_SEGMENTS ||
+        totalDur + seg.duration > MAX_AD_DURATION_SEC
+      ) {
+        break;
+      }
+      suspectSegs.push(seg);
+      totalDur += seg.duration;
+    }
+
+    return false;
+  };
+
+  const tryDetectEndingAt = (
+    levelState: LevelPtsState,
+    level: number,
+    postSn: number
+  ): boolean => {
+    const postAd = getEntryOrSameCcEstimate(levelState, level, postSn);
+    if (!postAd) return false;
+    if (postAd.rawPts < MIN_MAIN_PTS_SEC || postAd.rawPts >= TS_PTS_WRAP_SEC - 100) {
+      return false;
+    }
+    if (tryDetectLowPtsEndingAt(levelState, level, postSn, postAd)) {
+      return true;
+    }
+    return tryDetectConservationEndingAt(levelState, level, postSn, postAd);
   };
 
   const recordFragPts = (entry: FragPtsEntry): void => {
@@ -875,6 +981,10 @@ export function createTsPtsAdDetector(
 
     onPlaybackStateChange() {
       checkAndSkip("timeupdate");
+    },
+
+    isInternalSkip() {
+      return isInternalSkip;
     },
 
     getConfirmedRanges(): ConfirmedAdRange[] {

@@ -127,6 +127,14 @@ export function isPartialMediaDetails(details: unknown): boolean {
   );
 }
 
+const partialTmdbListSet = new WeakSet<object>();
+
+export function isPartialTmdbList(data: unknown): boolean {
+  return Boolean(
+    data && typeof data === "object" && partialTmdbListSet.has(data)
+  );
+}
+
 async function fetchTmdbJson(
   url: string,
   timeoutMs = 4500,
@@ -218,7 +226,13 @@ export async function fetchTmdb(
     32
   );
 
-  if (verifiedResults.length > 0) {
+  const isPartial =
+    res1.status !== "fulfilled" ||
+    res2.status !== "fulfilled" ||
+    zhRes1.status !== "fulfilled" ||
+    zhRes2.status !== "fulfilled";
+
+  if (verifiedResults.length > 0 && !isPartial) {
     setBoundedCache(
       tmdbListCache,
       endpoint,
@@ -230,7 +244,11 @@ export async function fetchTmdb(
     );
   }
 
-  return { page: 1, results: verifiedResults };
+  const payload = { page: 1, results: verifiedResults };
+  if (isPartial) {
+    partialTmdbListSet.add(payload);
+  }
+  return payload;
 }
 
 export type RegionalCategoryId = "hk" | "cn" | "jp" | "kr";
@@ -401,7 +419,13 @@ export async function fetchTrendingRegion(
     32
   );
 
-  if (results.length > 0) {
+  const isPartial =
+    recentRes.status !== "fulfilled" ||
+    popRes.status !== "fulfilled" ||
+    recentZhRes.status !== "fulfilled" ||
+    popZhRes.status !== "fulfilled";
+
+  if (results.length > 0 && !isPartial) {
     setBoundedCache(
       tmdbListCache,
       cacheKey,
@@ -413,6 +437,9 @@ export async function fetchTrendingRegion(
     );
   }
 
+  if (isPartial) {
+    partialTmdbListSet.add(results);
+  }
   return results;
 }
 
@@ -705,6 +732,12 @@ export async function fetchMediaDetails(
     zh_overview,
     vote_average:
       typeof baseData.vote_average === "number" ? baseData.vote_average : 0,
+    status:
+      typeof baseData.status === "string"
+        ? baseData.status
+        : typeof zhData.status === "string"
+        ? zhData.status
+        : undefined,
     release_date: baseData.release_date || zhData.release_date,
     first_air_date: baseData.first_air_date || zhData.first_air_date,
     runtime: typeof baseData.runtime === "number" ? baseData.runtime : undefined,

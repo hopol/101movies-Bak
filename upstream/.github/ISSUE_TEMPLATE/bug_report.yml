@@ -1,0 +1,26 @@
+name: Bug Report / 问题反馈
+description: Report a bug or playback issue / 反馈网站或播放问题
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please fill in both required fields below. Issues without device info or not following this template will be ignored or closed.
+        请填写下方两个必填项。未按模板填写或缺少设备信息的反馈将被忽略或直接关闭。
+
+  - type: input
+    id: device
+    attributes:
+      label: Device / 设备信息
+      description: Device model, OS/browser, or TV APK version / 设备型号、系统或浏览器，或 TV APK 版本
+      placeholder: e.g. iPhone 16 Safari / Windows Chrome / Xiaomi TV APK v1.0.5 / Samsung Tizen TV
+    validations:
+      required: true
+
+  - type: textarea
+    id: issue
+    attributes:
+      label: Bug / Issue / 问题描述
+      description: Describe what went wrong. For playback issues, include the movie/show name and server number. / 请简述问题；如遇播放问题，请附上片名和线路编号。
+      placeholder: e.g. Inception won't play on Server 3, stuck on loading / 例如：《盗梦空间》线路3一直加载无法播放
+    validations:
+      required: true

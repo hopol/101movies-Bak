@@ -1,0 +1,26 @@
+name: Feature Suggestion / 功能建议
+description: Suggest a new feature or improvement / 提交新功能或体验改进建议
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please fill in both required fields below. Issues not following this template will be ignored or closed.
+        请填写下方两个必填项。未按模板填写的建议将被忽略或直接关闭。
+
+  - type: input
+    id: device
+    attributes:
+      label: Device / 适用设备
+      description: Which device(s) is this for, or "All" / 适用于什么设备，或填“全部”
+      placeholder: e.g. All / PC Chrome / Mobile Safari / Android TV APK / Samsung Tizen TV
+    validations:
+      required: true
+
+  - type: textarea
+    id: feature
+    attributes:
+      label: Feature Description / 功能描述
+      description: Describe the feature or improvement you want / 请简述你希望新增的功能或改进
+      placeholder: e.g. Remember volume level per device / 例如：希望记住音量设置
+    validations:
+      required: true

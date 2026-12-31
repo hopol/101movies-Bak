@@ -1,3 +1,8 @@
+import {
+  type ApiCachePolicy,
+  buildApiCacheHeaders,
+} from "../_shared/cacheHeaders";
+
 interface StatsEnv {
   CF_ANALYTICS_TOKEN?: string;
   CF_API_TOKEN?: string;
@@ -26,7 +31,7 @@ const STATS_QUERY = `query($zoneTag: string!, $since: Date!, $until: Date!, $dtS
           datetime_geq: $dtSince,
           datetime_lt: $dtUntil,
           requestSource: "eyeball",
-          clientRequestHTTPMethodName: "GET",
+          clientRequestHttpMethodName: "GET",
           edgeResponseStatus: 200,
           edgeResponseContentTypeName: "html",
           verifiedBotCategory: "",
@@ -40,19 +45,47 @@ const STATS_QUERY = `query($zoneTag: string!, $since: Date!, $until: Date!, $dtS
       ) {
         count
       }
+      spaViews: httpRequestsAdaptiveGroups(
+        limit: 1,
+        filter: {
+          datetime_geq: $dtSince,
+          datetime_lt: $dtUntil,
+          requestSource: "eyeball",
+          clientRequestHttpMethodName: "GET",
+          edgeResponseStatus: 200,
+          clientRequestPath: "/s/v.txt",
+          verifiedBotCategory: "",
+          userAgentBrowser_notin: ["Curl", "ChromeHeadless", "GoogleBot", "TwitterBot", "Facebook", "Instagram", "BingBot", "BaiduSpider", "YandexBot", "DuckDuckBot", "AppleBot"]
+        }
+      ) {
+        count
+      }
     }
   }
 }`;
 
+const STATS_FALLBACK_POLICY: ApiCachePolicy = {
+  browser: 60,
+  edge: 60,
+  swr: 0,
+  sie: 0,
+};
+const STATS_HIT_POLICY: ApiCachePolicy = {
+  browser: 1800,
+  edge: 3600,
+  swr: 86400,
+  sie: 86400,
+};
+
 function jsonStatsResponse(
   payload: Record<string, unknown>,
-  cacheControl: string
+  cachePolicy: ApiCachePolicy
 ): Response {
   return new Response(JSON.stringify(payload), {
     status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": cacheControl,
+      ...buildApiCacheHeaders(cachePolicy),
     },
   });
 }
@@ -63,7 +96,7 @@ export const onRequestGet: PagesFunction<StatsEnv> = async ({ env }) => {
   if (!token || !zoneId) {
     return jsonStatsResponse(
       { views: 0, visitors: 0, days: 0 },
-      "public, max-age=60, s-maxage=60"
+      STATS_FALLBACK_POLICY
     );
   }
 
@@ -94,7 +127,7 @@ export const onRequestGet: PagesFunction<StatsEnv> = async ({ env }) => {
       await res.body?.cancel().catch(() => {});
       return jsonStatsResponse(
         { views: 0, visitors: 0, days: 0 },
-        "public, max-age=60, s-maxage=60"
+        STATS_FALLBACK_POLICY
       );
     }
 
@@ -102,7 +135,7 @@ export const onRequestGet: PagesFunction<StatsEnv> = async ({ env }) => {
     if (Array.isArray(json?.errors) && json.errors.length > 0) {
       return jsonStatsResponse(
         { views: 0, visitors: 0, days: 0 },
-        "public, max-age=60, s-maxage=60"
+        STATS_FALLBACK_POLICY
       );
     }
 
@@ -111,11 +144,13 @@ export const onRequestGet: PagesFunction<StatsEnv> = async ({ env }) => {
       ? zone.daysPresent.length
       : 0;
     const visitors = Number(zone?.uniques7d?.[0]?.uniq?.uniques || 0);
-    const views = Number(zone?.viewsClean?.[0]?.count || 0);
+    const views =
+      Number(zone?.viewsClean?.[0]?.count || 0) +
+      Number(zone?.spaViews?.[0]?.count || 0);
     if (views <= 0 && visitors <= 0) {
       return jsonStatsResponse(
         { views: 0, visitors: 0, days: 0 },
-        "public, max-age=60, s-maxage=60"
+        STATS_FALLBACK_POLICY
       );
     }
 
@@ -126,12 +161,12 @@ export const onRequestGet: PagesFunction<StatsEnv> = async ({ env }) => {
         days: daysPresent,
         updatedAt: dtUntil,
       },
-      "public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400"
+      STATS_HIT_POLICY
     );
   } catch {
     return jsonStatsResponse(
       { views: 0, visitors: 0, days: 0 },
-      "public, max-age=60, s-maxage=60"
+      STATS_FALLBACK_POLICY
     );
   }
 };

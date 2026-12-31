@@ -21,6 +21,7 @@ body {
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -28,6 +29,7 @@ input,
 a {
   font: inherit;
   color: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button {
@@ -1166,7 +1168,7 @@ svg {
   height: 100%;
   background: transparent;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 500;
   letter-spacing: 0.025em;
   padding: 0 36px 0 40px;
@@ -1177,6 +1179,11 @@ svg {
 
 .search-input::placeholder {
   color: rgba(255, 255, 255, 0.4);
+  letter-spacing: 0;
+}
+
+.search-input:placeholder-shown {
+  padding-right: 14px;
 }
 
 .search-clear-btn {
@@ -3089,7 +3096,13 @@ svg {
 .pctrl-spinner[hidden],
 .pctrl-center-play[hidden],
 .pctrl-menu[hidden],
+.pctrl-skip-wrap[hidden],
+.pctrl-skip-menu[hidden],
+.pctrl-skip-clear-btn[hidden],
+.pctrl-progress-skip-zone[hidden],
 .pctrl-btn[hidden],
+.pctrl-time-end-dot[hidden],
+.pctrl-time-ends[hidden],
 .pctrl-progress-tooltip[hidden],
 .pctrl-progress-thumb-wrap[hidden],
 .pctrl-progress-thumb-spinner[hidden],
@@ -3188,10 +3201,35 @@ svg {
   background: #ffffff;
 }
 
+.pctrl-progress-skip-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  background: rgba(250, 204, 21, 0.85);
+  pointer-events: none;
+  transition: background-color 0.15s ease;
+}
+
+.pctrl-progress-skip-zone.is-dimmed {
+  background: rgba(250, 204, 21, 0.32);
+}
+
+.pctrl-progress-skip-intro {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+}
+
+.pctrl-progress-skip-outro {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+}
+
 .pctrl-progress-thumb {
   position: absolute;
   top: 50%;
   left: 0;
+  z-index: 2;
   width: 14px;
   height: 14px;
   margin-top: -7px;
@@ -3525,8 +3563,21 @@ svg {
 }
 
 .pctrl-time-sep,
-.pctrl-time-dur {
+.pctrl-time-dur,
+.pctrl-time-end-dot,
+.pctrl-time-ends {
   color: rgba(255, 255, 255, 0.58);
+}
+
+.pctrl-time-end-dot {
+  margin: 0 2px;
+}
+
+@media (max-width: 599px) {
+  .pctrl-time-end-dot,
+  .pctrl-time-ends {
+    display: none;
+  }
 }
 
 @media (min-width: 640px) {
@@ -3544,6 +3595,29 @@ svg {
 
   .pctrl-time {
     font-size: 14px;
+  }
+}
+
+@media (max-width: 440px) {
+  .pctrl-bar {
+    padding: 24px 10px 10px 10px;
+  }
+
+  .pctrl-left,
+  .pctrl-right {
+    gap: 2px;
+  }
+
+  .pctrl-btn,
+  .pctrl-speed-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pctrl-time {
+    gap: 3px;
+    margin-left: 2px;
+    font-size: 11.5px;
   }
 }
 
@@ -3616,6 +3690,175 @@ svg {
 
 .pctrl-speed-pill:focus-visible {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+/* Compact Borderless Skip Intro / Outro Popover */
+.pctrl-skip-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pctrl-skip-btn.is-active.is-open {
+  background: #ffffff;
+  color: #000000;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pctrl-skip-btn.is-active.is-open:hover {
+    background: #f0f0f0;
+    color: #000000;
+  }
+}
+
+.pctrl-skip-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  z-index: 10;
+  width: 266px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(18, 18, 18, 0.94);
+  border: none;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #ffffff;
+  pointer-events: auto;
+}
+
+.pctrl-skip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.pctrl-skip-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+}
+
+.pctrl-skip-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pctrl-skip-toggle,
+.pctrl-skip-set-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.pctrl-skip-toggle.is-active {
+  background: #ffffff;
+  color: #000000;
+}
+
+.pctrl-skip-set-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pctrl-skip-toggle:not(.is-active):hover,
+  .pctrl-skip-set-btn:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+  }
+
+  .pctrl-skip-toggle.is-active:hover {
+    background: #f0f0f0;
+    color: #000000;
+  }
+}
+
+.pctrl-skip-toggle:focus-visible,
+.pctrl-skip-set-btn:focus-visible,
+.pctrl-skip-clear-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.pctrl-skip-input {
+  width: 58px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+  transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.pctrl-skip-input::placeholder {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.pctrl-skip-input:focus {
+  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.pctrl-skip-input:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pctrl-skip-input.is-invalid {
+  border-color: #f87171;
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.55);
+}
+
+.pctrl-skip-clear-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pctrl-skip-clear-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+  }
+}
+
+@media (max-height: 460px) {
+  .pctrl-skip-menu {
+    bottom: calc(100% + 6px);
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+  }
 }
 
 .player-hero {
@@ -3780,6 +4023,91 @@ svg {
 .player-meta-cast {
   color: rgba(255, 255, 255, 0.68);
   font-weight: 400;
+}
+
+.player-cast-item,
+.player-title-copy {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .player-cast-item,
+  .player-title-copy {
+    transition: color 180ms ease;
+  }
+
+  .player-cast-item:hover {
+    color: #ffffff;
+  }
+
+  .player-title-copy:hover {
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .player-title-secondary .player-title-copy:hover,
+  .now-playing-popover-subtitle .player-title-copy:hover {
+    color: #ffffff;
+  }
+}
+
+.player-copy-toast {
+  position: fixed;
+  top: 20px;
+  top: calc(20px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translate3d(-50%, -8px, 0);
+  z-index: 220;
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(100vw - 32px);
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background-color: rgba(10, 10, 10, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+  transition: opacity 180ms ease, transform 180ms ease, visibility 180ms ease;
+}
+
+.player-copy-toast.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.player-copy-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: #ffffff;
+  opacity: 0.9;
+  margin-right: 8px;
+}
+
+.player-copy-toast-label {
+  flex-shrink: 0;
+}
+
+.player-copy-toast-sep {
+  flex-shrink: 0;
+  margin: 0 6px;
+  opacity: 0.45;
+}
+
+.player-copy-toast-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .player-overview {
@@ -4573,6 +4901,13 @@ svg {
 @media (min-width: 640px) {
   .manual-search-input {
     font-size: 13px;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .search-input,
+  .manual-search-input {
+    font-size: 16px;
   }
 }
 
@@ -6451,7 +6786,7 @@ html.ios-standalone .modal-backdrop {
     margin-left: 6px;
   }
 
-  .pctrl-time > * + * {
+  .pctrl-time > :not([hidden]) ~ :not([hidden]) {
     margin-left: 4px;
   }
 
@@ -7294,15 +7629,15 @@ html.no-focus-visible .pctrl-btn:not(:disabled):focus > svg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
+  padding: 8px 14px;
   border-radius: 9999px;
-  background-color: rgba(18, 18, 18, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-color: rgba(10, 10, 10, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
   pointer-events: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
 }
 
 .wp-sync-dot {

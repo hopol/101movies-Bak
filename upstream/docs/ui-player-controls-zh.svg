@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="260" viewBox="0 0 840 260" fill="none">
+  <defs>
+    <clipPath id="playerFrameClipZh">
+      <rect x="0.5" y="0.5" width="839" height="259" rx="18"/>
+    </clipPath>
+    <linearGradient id="stageBgZh" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111726"/>
+      <stop offset="55%" stop-color="#090c14"/>
+      <stop offset="100%" stop-color="#050609"/>
+    </linearGradient>
+    <radialGradient id="stageGlowZh" cx="34%" cy="38%" r="54%">
+      <stop offset="0%" stop-color="#4e6494" stop-opacity="0.22"/>
+      <stop offset="62%" stop-color="#1c2740" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#050609" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="stageScrimZh" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="52%" stop-color="#000000" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.94"/>
+    </linearGradient>
+    <clipPath id="previewCardClipZh">
+      <rect x="184" y="20" width="216" height="150" rx="15"/>
+    </clipPath>
+    <linearGradient id="thumbSkyZh" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172033"/>
+      <stop offset="55%" stop-color="#0f1522"/>
+      <stop offset="100%" stop-color="#080a0f"/>
+    </linearGradient>
+    <radialGradient id="thumbHorizonZh" cx="58%" cy="62%" r="55%">
+      <stop offset="0%" stop-color="#7c93c3" stop-opacity="0.42"/>
+      <stop offset="60%" stop-color="#2c3a59" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#080a0f" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="cardShadowZh" x="-15%" y="-15%" width="130%" height="145%">
+      <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#playerFrameClipZh)">
+    <!-- Dark OLED Cinema Stage Frame -->
+    <rect x="0" y="0" width="840" height="260" fill="url(#stageBgZh)"/>
+    <rect x="0" y="0" width="840" height="260" fill="url(#stageGlowZh)"/>
+    <rect x="0" y="120" width="840" height="140" fill="url(#stageScrimZh)"/>
+
+    <!-- Callout 1: Seek Preview -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+      <text x="28" y="72" fill="#ffffff" font-size="13" font-weight="600">进度条预览</text>
+      <text x="28" y="89" fill="#a1a1aa" font-size="11">电脑端悬停或拖动预览</text>
+      <line x1="104" y1="68" x2="174" y2="68" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5"/>
+      <circle cx="174" cy="68" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 2: Skip Intro & Outro -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+      <text x="420" y="150" fill="#ffffff" font-size="13" font-weight="600">跳过片头片尾</text>
+      <text x="420" y="166" fill="#a1a1aa" font-size="11">按季记录 · 自动跳过</text>
+      <path d="M506 146 H568 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="568" cy="200" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 3: Danmaku -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+      <text x="434" y="110" fill="#ffffff" font-size="13" font-weight="600">弹幕</text>
+      <text x="434" y="126" fill="#a1a1aa" font-size="11">电脑端 · 中文界面</text>
+      <path d="M470 106 H612 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="612" cy="200" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 4: AI Enhance -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+      <text x="454" y="70" fill="#ffffff" font-size="13" font-weight="600">AI 画质增强</text>
+      <text x="454" y="86" fill="#a1a1aa" font-size="11">2× 超分 · 去色带 · 自动 HDR</text>
+      <path d="M536 66 H656 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="656" cy="200" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 5: 5.1 / 7.1 Surround -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+      <text x="628" y="32" fill="#ffffff" font-size="13" font-weight="600">5.1 / 7.1 环绕声</text>
+      <text x="628" y="48" fill="#a1a1aa" font-size="11">原生 Web Audio · 电脑端</text>
+      <path d="M700 54 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="700" cy="200" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Shadow-only layer behind Seek Preview card -->
+    <rect x="185" y="21" width="214" height="148" rx="14" fill="#000000" fill-opacity="0.7" filter="url(#cardShadowZh)"/>
+
+    <!-- Floating Seek Preview Card (frame + white timestamp strip + caret) -->
+    <g>
+      <g clip-path="url(#previewCardClipZh)">
+        <rect x="184" y="20" width="216" height="120" fill="url(#thumbSkyZh)"/>
+        <rect x="184" y="20" width="216" height="120" fill="url(#thumbHorizonZh)"/>
+        <path d="M184 106 L222 89 L254 98 L296 78 L338 95 L370 83 L400 96 L400 140 L184 140 Z" fill="#0b0e16" opacity="0.92"/>
+        <path d="M184 120 L244 104 L292 114 L348 100 L400 112 L400 140 L184 140 Z" fill="#050609"/>
+        <ellipse cx="308" cy="68" rx="26" ry="5.5" fill="#d8e4ff" opacity="0.16"/>
+        <line x1="264" y1="68" x2="352" y2="68" stroke="#e4ecff" stroke-opacity="0.28" stroke-width="1"/>
+        <rect x="184" y="20" width="216" height="10" fill="#000000" opacity="0.55"/>
+        <rect x="184" y="130" width="216" height="10" fill="#000000" opacity="0.55"/>
+        <rect x="184" y="140" width="216" height="30" fill="#ffffff"/>
+        <text x="292" y="160" text-anchor="middle" fill="#000000" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14.5" font-weight="700">14:44</text>
+      </g>
+      <rect x="184.5" y="20.5" width="215" height="149" rx="14.5" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+      <polygon points="285,170 299,170 292,177" fill="#ffffff"/>
+    </g>
+
+    <!-- Seek Progress Bar -->
+    <rect x="28" y="188" width="784" height="4" rx="2" fill="rgba(255,255,255,0.22)"/>
+    <rect x="28" y="188" width="462" height="4" rx="2" fill="rgba(255,255,255,0.38)"/>
+    <rect x="28" y="188" width="264" height="4" rx="2" fill="#ffffff"/>
+    <rect x="28" y="188" width="44" height="4" rx="2" fill="rgba(250,204,21,0.88)"/>
+    <rect x="748" y="188" width="64" height="4" rx="2" fill="rgba(250,204,21,0.88)"/>
+    <circle cx="292" cy="190" r="6" fill="#ffffff"/>
+
+    <!-- Bottom Control Row: Left Side -->
+    <g transform="translate(34 212) scale(0.833333)" fill="#ffffff" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+      <polygon points="6 3 20 12 6 21 6 3"/>
+    </g>
+
+    <g transform="translate(70 212) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+      <polygon points="5 4 15 12 5 20 5 4"/>
+      <line x1="19" x2="19" y1="5" y2="19"/>
+    </g>
+
+    <g transform="translate(108 212) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+    </g>
+
+    <rect x="138" y="220" width="60" height="4" rx="2" fill="rgba(255,255,255,0.25)"/>
+    <rect x="138" y="220" width="44" height="4" rx="2" fill="#ffffff"/>
+    <circle cx="182" cy="222" r="5" fill="#ffffff"/>
+
+    <text x="212" y="226" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="13" font-weight="500">
+      <tspan fill="#ffffff">14:44</tspan>
+      <tspan fill="rgba(255,255,255,0.58)"> / 48:20 · 9:14PM 结束</tspan>
+    </text>
+
+    <!-- Bottom Control Row: Right Side (7 items — Speed / Skip / Danmaku / AI / 5.1 / PiP / Fullscreen) -->
+    <!-- Speed 1x (inactive frameless) -->
+    <text x="524" y="226.5" text-anchor="middle" fill="#ffffff" opacity="0.92" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600">1x</text>
+
+    <!-- Skip Intro / Outro (active solid white circle) -->
+    <circle cx="568" cy="222" r="17" fill="#ffffff"/>
+    <g transform="translate(558 212) scale(0.833333)" fill="none" stroke="#000000" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5 6 6 6-6 6"/>
+      <path d="m13 6 6 6-6 6"/>
+    </g>
+
+    <!-- Danmaku (inactive frameless) -->
+    <g transform="translate(602 212) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+      <rect width="20" height="15" x="2" y="4.5" rx="2.5"/>
+      <path d="M6 9h5"/>
+      <path d="M14 9h4"/>
+      <path d="M8 12.5h6"/>
+    </g>
+
+    <!-- AI Enhance (active solid white circle) -->
+    <circle cx="656" cy="222" r="17" fill="#ffffff"/>
+    <g transform="translate(646 212) scale(0.833333)" fill="none" stroke="#000000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="20" height="15" x="2" y="4.5" rx="3"/>
+      <path d="M7.2 15.5 9.7 8.5l2.5 7"/>
+      <path d="M8.1 13.4h3.2"/>
+      <path d="M15.8 8.5v7"/>
+    </g>
+
+    <!-- 5.1 Surround (active solid white circle) -->
+    <circle cx="700" cy="222" r="17" fill="#ffffff"/>
+    <g transform="translate(690 212) scale(0.833333)" fill="none" stroke="#000000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="20" height="15" x="2" y="4.5" rx="3"/>
+      <path d="M10.4 8.5H7.2v3.1h1.7a1.75 1.95 0 0 1 0 3.9H7"/>
+      <path d="M12.8 15.2v.05"/>
+      <path d="M15.1 9.8 16.7 8.5v7"/>
+    </g>
+
+    <!-- Picture-in-Picture (inactive frameless) -->
+    <g transform="translate(734 212) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+      <path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/>
+      <rect width="10" height="7" x="12" y="13" rx="2"/>
+    </g>
+
+    <!-- Fullscreen (inactive frameless) -->
+    <g transform="translate(779 213) scale(0.75)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+      <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+      <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+    </g>
+  </g>
+
+  <rect x="0.5" y="0.5" width="839" height="259" rx="18" fill="none" stroke="#26262a" stroke-width="1"/>
+</svg>

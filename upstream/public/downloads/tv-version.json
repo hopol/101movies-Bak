@@ -1,0 +1,10 @@
+{
+  "versionCode": 7,
+  "versionName": "1.0.6",
+  "url": "https://101movies.cc/downloads/101movies-tv.apk?v=7",
+  "mirrorUrl": "https://101go.pages.dev/downloads/101movies-tv.apk?v=7",
+  "fallbackUrl": "https://github.com/dexterchock/101movies/releases/download/tv-v1.0.6/101movies-tv.apk",
+  "sha256": "21b49452ef943b0fcb128016917b469ce7eb905ccdd84f10d4d8c6d95fecf50f",
+  "noteZh": "新增 101go.pages.dev 备用更新源与安装包 SHA-256 校验，并修复主站不可达时的更新弹窗焦点问题。",
+  "noteEn": "Added 101go.pages.dev fallback update mirror, SHA-256 APK verification, and offline update-dialog focus fixes."
+}

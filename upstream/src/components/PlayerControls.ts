@@ -1,17 +1,33 @@
-import { onLangChange, t } from "../i18n";
+import { isZh, onLangChange, t } from "../i18n";
 import { icons } from "../icons";
+import { safePlay } from "../utils";
 import type { SeekPreviewState } from "./SeekPreview";
+import {
+  formatSkipTime,
+  getEffectivePlaybackZones,
+  OUTRO_REARM_MARGIN_SEC,
+  type SkipUiState,
+} from "./SkipSegments";
 
 export interface PlayerControlsOptions {
   container: HTMLElement;
   video: HTMLVideoElement;
   signal: AbortSignal;
-  canUpscale: boolean;
+  canUpscale: boolean | (() => boolean);
   isUpscaleActive: () => boolean;
   onToggleUpscale: () => void;
   getSurroundChannels?: () => 0 | 6 | 8;
   isSurroundActive?: () => boolean;
   onToggleSurround?: () => void;
+  isSkipAllowed?: () => boolean;
+  getSkipUiState?: () => SkipUiState | null;
+  onToggleSkipAuto?: () => void;
+  onSetSkipIntroCurrent?: () => void;
+  onEditSkipIntro?: (raw: string) => boolean;
+  onClearSkipIntro?: () => void;
+  onSetSkipOutroCurrent?: () => void;
+  onEditSkipOutro?: (raw: string) => boolean;
+  onClearSkipOutro?: () => void;
   isDanmakuAllowed: () => boolean;
   isDanmakuActive: () => boolean;
   onToggleDanmaku?: () => boolean | void;
@@ -37,6 +53,7 @@ export interface PlayerControlsController {
   syncLang: () => void;
   showControls: (keepOpen?: boolean) => void;
   resetPointerState: () => void;
+  blurControls: () => void;
   setSeekPreviewState: (state: SeekPreviewState) => void;
   isMenuOpen: () => boolean;
   closeMenu: () => void;
@@ -59,6 +76,46 @@ function formatTime(seconds: number): string {
   return `${mins}:${padSecs}`;
 }
 
+let cachedSystem12Hour: boolean | null | undefined;
+
+function detectSystem12HourClock(): boolean | null {
+  if (cachedSystem12Hour !== undefined) return cachedSystem12Hour;
+  try {
+    if (typeof Intl === "undefined" || typeof Intl.DateTimeFormat !== "function") {
+      cachedSystem12Hour = null;
+      return null;
+    }
+    const dtf = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    const opts = typeof dtf.resolvedOptions === "function" ? dtf.resolvedOptions() : null;
+    if (opts && typeof opts.hour12 === "boolean") {
+      cachedSystem12Hour = opts.hour12;
+      return cachedSystem12Hour;
+    }
+    const sample = dtf.format(new Date(2000, 0, 1, 13, 0));
+    cachedSystem12Hour = !/(?:^|\D)13(?:\D|$)/.test(sample);
+    return cachedSystem12Hour;
+  } catch {
+    cachedSystem12Hour = null;
+    return null;
+  }
+}
+
+function formatClockTime(date: Date, use12Hour: boolean): string {
+  const h = date.getHours();
+  const m = date.getMinutes();
+  const padM = m < 10 ? `0${m}` : `${m}`;
+  if (!use12Hour) {
+    const padH = h < 10 ? `0${h}` : `${h}`;
+    return `${padH}:${padM}`;
+  }
+  const suffix = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${h12}:${padM}${suffix}`;
+}
+
 function stopEvent(e: Event): void {
   e.stopPropagation();
 }
@@ -71,13 +128,16 @@ export function createPlayerControls(
   let destroyed = false;
   let controlsTimer: ReturnType<typeof setTimeout> | null = null;
   let singleClickTimer: ReturnType<typeof setTimeout> | null = null;
+  let endTimeTimer: ReturnType<typeof setInterval> | null = null;
   let pointerOverBar = false;
   let isDraggingSeek = false;
   let dragTime = 0;
   let menuOpen = false;
+  let skipMenuOpen = false;
   let reactMenuOpen = false;
   let isBuffering = false;
   let activeSeekPointerId: number | null = null;
+  let suppressingFocusOutShow = false;
 
   let lastTouchAt = 0;
   let lastMouseX = -1;
@@ -96,6 +156,7 @@ export function createPlayerControls(
   let lastMuteKey = "";
   let lastFsKey = "";
   let lastSurroundKey = "";
+  let lastEndText = "";
 
   const isRecentTouch = () => Date.now() - lastTouchAt < 700;
 
@@ -136,9 +197,21 @@ export function createPlayerControls(
   progressBuffered.className = "pctrl-progress-buffered";
   const progressPlayed = document.createElement("div");
   progressPlayed.className = "pctrl-progress-played";
+  const progressSkipIntro = document.createElement("div");
+  progressSkipIntro.className = "pctrl-progress-skip-zone pctrl-progress-skip-intro";
+  progressSkipIntro.hidden = true;
+  const progressSkipOutro = document.createElement("div");
+  progressSkipOutro.className = "pctrl-progress-skip-zone pctrl-progress-skip-outro";
+  progressSkipOutro.hidden = true;
   const progressThumb = document.createElement("div");
   progressThumb.className = "pctrl-progress-thumb";
-  progressTrack.append(progressBuffered, progressPlayed, progressThumb);
+  progressTrack.append(
+    progressBuffered,
+    progressPlayed,
+    progressSkipIntro,
+    progressSkipOutro,
+    progressThumb
+  );
 
   const progressTooltip = document.createElement("div");
   progressTooltip.className = "pctrl-progress-tooltip";
@@ -219,7 +292,15 @@ export function createPlayerControls(
   const timeDurEl = document.createElement("span");
   timeDurEl.className = "pctrl-time-dur";
   timeDurEl.textContent = "0:00";
-  timeEl.append(timeCurEl, timeSepEl, timeDurEl);
+  const timeEndDotEl = document.createElement("span");
+  timeEndDotEl.className = "pctrl-time-end-dot";
+  timeEndDotEl.setAttribute("aria-hidden", "true");
+  timeEndDotEl.textContent = "·";
+  timeEndDotEl.hidden = true;
+  const timeEndEl = document.createElement("span");
+  timeEndEl.className = "pctrl-time-ends";
+  timeEndEl.hidden = true;
+  timeEl.append(timeCurEl, timeSepEl, timeDurEl, timeEndDotEl, timeEndEl);
 
   leftGroup.append(playBtn, nextEpBtn, volumeGroup, timeEl);
 
@@ -278,14 +359,229 @@ export function createPlayerControls(
   });
   speedWrap.append(speedBtn, menuEl);
 
-  // Direct AI Upscale toggle button (desktop WebGPU/WebGL2 only)
-  let upscaleBtn: HTMLButtonElement | null = null;
-  if (options.canUpscale) {
-    upscaleBtn = document.createElement("button");
-    upscaleBtn.type = "button";
-    upscaleBtn.className = "pctrl-btn pctrl-upscale-btn";
-    upscaleBtn.innerHTML = icons.aiUpscale("", 20);
-  }
+  // Skip Intro / Outro selector wrapper + compact popover (desktop TV shows only, not Guest)
+  const skipWrap = document.createElement("div");
+  skipWrap.className = "pctrl-skip-wrap";
+  skipWrap.hidden = true;
+
+  const skipBtn = document.createElement("button");
+  skipBtn.type = "button";
+  skipBtn.className = "pctrl-btn pctrl-skip-btn";
+  skipBtn.setAttribute("aria-haspopup", "dialog");
+  skipBtn.setAttribute("aria-expanded", "false");
+  skipBtn.innerHTML = icons.skipIntro("", 20);
+
+  const skipMenuEl = document.createElement("div");
+  skipMenuEl.className = "pctrl-skip-menu";
+  skipMenuEl.setAttribute("role", "dialog");
+  skipMenuEl.hidden = true;
+
+  const skipAutoRow = document.createElement("div");
+  skipAutoRow.className = "pctrl-skip-row";
+  const skipAutoLabel = document.createElement("span");
+  skipAutoLabel.className = "pctrl-skip-label";
+  const skipAutoBtn = document.createElement("button");
+  skipAutoBtn.type = "button";
+  skipAutoBtn.className = "pctrl-skip-toggle";
+  skipAutoRow.append(skipAutoLabel, skipAutoBtn);
+
+  let skipIntroInputReverting = false;
+  let skipOutroInputReverting = false;
+  let skipIntroInvalidTimer: ReturnType<typeof setTimeout> | null = null;
+  let skipOutroInvalidTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const buildSkipMarkerRow = (kind: "intro" | "outro") => {
+    const rowEl = document.createElement("div");
+    rowEl.className = "pctrl-skip-row";
+    const labelEl = document.createElement("span");
+    labelEl.className = "pctrl-skip-label";
+    const actionsEl = document.createElement("div");
+    actionsEl.className = "pctrl-skip-actions";
+
+    const setBtn = document.createElement("button");
+    setBtn.type = "button";
+    setBtn.className = "pctrl-skip-set-btn";
+
+    const inputEl = document.createElement("input");
+    inputEl.type = "text";
+    inputEl.name = kind === "intro" ? "skip-intro" : "skip-outro";
+    inputEl.className = "pctrl-skip-input";
+    inputEl.inputMode = "numeric";
+    inputEl.placeholder = "--:--";
+    inputEl.autocomplete = "off";
+    inputEl.spellcheck = false;
+
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "pctrl-skip-clear-btn";
+    clearBtn.innerHTML = icons.x("", 12, 2.2);
+
+    actionsEl.append(clearBtn, setBtn, inputEl);
+    rowEl.append(labelEl, actionsEl);
+
+    const flashInvalid = () => {
+      inputEl.classList.add("is-invalid");
+      if (kind === "intro") {
+        if (skipIntroInvalidTimer) clearTimeout(skipIntroInvalidTimer);
+        skipIntroInvalidTimer = setTimeout(() => {
+          skipIntroInvalidTimer = null;
+          inputEl.classList.remove("is-invalid");
+        }, 900);
+      } else {
+        if (skipOutroInvalidTimer) clearTimeout(skipOutroInvalidTimer);
+        skipOutroInvalidTimer = setTimeout(() => {
+          skipOutroInvalidTimer = null;
+          inputEl.classList.remove("is-invalid");
+        }, 900);
+      }
+    };
+
+    const getFormattedSaved = (): string => {
+      const st = options.getSkipUiState?.();
+      if (!st) return "";
+      const sec = kind === "intro" ? st.introEndSec : st.outroStartSec;
+      return sec !== null ? formatSkipTime(sec) : "";
+    };
+
+    const commitInput = () => {
+      const raw = inputEl.value.trim();
+      const saved = getFormattedSaved();
+      if (!raw) {
+        if (saved) {
+          if (kind === "intro") options.onClearSkipIntro?.();
+          else options.onClearSkipOutro?.();
+        }
+        inputEl.value = "";
+        syncSkipControls();
+        syncProgressVisual();
+        return;
+      }
+      if (raw === saved) {
+        return;
+      }
+      const ok =
+        kind === "intro"
+          ? Boolean(options.onEditSkipIntro?.(raw))
+          : Boolean(options.onEditSkipOutro?.(raw));
+      if (!ok) {
+        flashInvalid();
+        inputEl.value = saved;
+      } else {
+        inputEl.classList.remove("is-invalid");
+        inputEl.value = getFormattedSaved();
+      }
+      syncSkipControls();
+      syncProgressVisual();
+    };
+
+    inputEl.addEventListener(
+      "keydown",
+      (e: KeyboardEvent) => {
+        e.stopPropagation();
+        if (e.key === "Enter" || e.code === "Enter") {
+          e.preventDefault();
+          commitInput();
+          inputEl.blur();
+          showControls(true);
+        } else if (
+          e.key === "Escape" ||
+          e.code === "Escape" ||
+          e.keyCode === 10009 ||
+          e.key === "XF86Back"
+        ) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (kind === "intro") skipIntroInputReverting = true;
+          else skipOutroInputReverting = true;
+          inputEl.classList.remove("is-invalid");
+          inputEl.value = getFormattedSaved();
+          inputEl.blur();
+          closeSkipMenu(true);
+        }
+      },
+      { signal }
+    );
+
+    inputEl.addEventListener(
+      "blur",
+      () => {
+        if (kind === "intro" && skipIntroInputReverting) {
+          skipIntroInputReverting = false;
+          return;
+        }
+        if (kind === "outro" && skipOutroInputReverting) {
+          skipOutroInputReverting = false;
+          return;
+        }
+        commitInput();
+      },
+      { signal }
+    );
+
+    const clearInvalid = () => {
+      inputEl.classList.remove("is-invalid");
+      if (kind === "intro" && skipIntroInvalidTimer) {
+        clearTimeout(skipIntroInvalidTimer);
+        skipIntroInvalidTimer = null;
+      } else if (kind === "outro" && skipOutroInvalidTimer) {
+        clearTimeout(skipOutroInvalidTimer);
+        skipOutroInvalidTimer = null;
+      }
+    };
+
+    const revertInput = () => {
+      if (document.activeElement === inputEl) {
+        if (kind === "intro") skipIntroInputReverting = true;
+        else skipOutroInputReverting = true;
+      }
+      clearInvalid();
+      inputEl.value = getFormattedSaved();
+    };
+
+    setBtn.addEventListener(
+      "click",
+      (e) => {
+        e.stopPropagation();
+        clearInvalid();
+        if (kind === "intro") options.onSetSkipIntroCurrent?.();
+        else options.onSetSkipOutroCurrent?.();
+        syncSkipControls();
+        syncProgressVisual();
+        if (e.detail > 0) setBtn.blur();
+        showControls(true);
+      },
+      { signal }
+    );
+
+    clearBtn.addEventListener(
+      "click",
+      (e) => {
+        e.stopPropagation();
+        clearInvalid();
+        if (kind === "intro") options.onClearSkipIntro?.();
+        else options.onClearSkipOutro?.();
+        syncSkipControls();
+        syncProgressVisual();
+        if (e.detail > 0) clearBtn.blur();
+        showControls(true);
+      },
+      { signal }
+    );
+
+    return { rowEl, labelEl, setBtn, inputEl, clearBtn, revertInput };
+  };
+
+  const skipIntroRow = buildSkipMarkerRow("intro");
+  const skipOutroRow = buildSkipMarkerRow("outro");
+  skipMenuEl.append(skipAutoRow, skipIntroRow.rowEl, skipOutroRow.rowEl);
+  skipWrap.append(skipBtn, skipMenuEl);
+
+  // Direct AI Enhance toggle button (desktop WebGPU/WebGL2 or Android HDR-only after probe)
+  const upscaleBtn = document.createElement("button");
+  upscaleBtn.type = "button";
+  upscaleBtn.className = "pctrl-btn pctrl-upscale-btn";
+  upscaleBtn.innerHTML = icons.aiUpscale("", 20);
+  upscaleBtn.hidden = true;
 
   // Direct 5.1 / 7.1 Surround toggle button (desktop with multichannel output only)
   const surroundBtn = document.createElement("button");
@@ -367,9 +663,7 @@ export function createPlayerControls(
   reactCompactWrap.append(reactToggleBtn, reactMenuEl);
   centerGroup.append(reactBar, reactCompactWrap);
 
-  rightGroup.append(danmakuBtn, speedWrap);
-  if (upscaleBtn) rightGroup.appendChild(upscaleBtn);
-  rightGroup.append(surroundBtn, pipBtn, fsBtn);
+  rightGroup.append(speedWrap, skipWrap, danmakuBtn, upscaleBtn, surroundBtn, pipBtn, fsBtn);
 
   row.append(leftGroup, centerGroup, rightGroup);
   bar.append(progress, row);
@@ -380,7 +674,7 @@ export function createPlayerControls(
   let reactResizeObserver: ResizeObserver | null = null;
   const updateReactCompactMode = () => {
     const w = row.clientWidth;
-    bar.classList.toggle("is-react-compact", w > 0 && w < 960);
+    bar.classList.toggle("is-react-compact", w > 0 && w < 1220);
   };
   if (typeof ResizeObserver !== "undefined") {
     reactResizeObserver = new ResizeObserver(updateReactCompactMode);
@@ -408,6 +702,7 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       if (menuOpen) closeMenu();
+      if (skipMenuOpen) closeSkipMenu();
       reactMenuOpen = !reactMenuOpen;
       reactMenuEl.hidden = !reactMenuOpen;
       reactToggleBtn.classList.toggle("is-open", reactMenuOpen);
@@ -424,15 +719,20 @@ export function createPlayerControls(
   };
 
   const isPointOverMenu = (clientX: number, clientY: number): boolean => {
-    if (!menuOpen || menuEl.hidden) return false;
-    const rect = menuEl.getBoundingClientRect();
-    return (
-      rect.width > 0 &&
-      clientX >= rect.left &&
-      clientX <= rect.right &&
-      clientY >= rect.top &&
-      clientY <= rect.bottom
-    );
+    const check = (el: HTMLElement) => {
+      const rect = el.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+      );
+    };
+    if (menuOpen && !menuEl.hidden && check(menuEl)) return true;
+    if (skipMenuOpen && !skipMenuEl.hidden && check(skipMenuEl)) return true;
+    if (reactMenuOpen && !reactMenuEl.hidden && check(reactMenuEl)) return true;
+    return false;
   };
 
   const resetPointerState = () => {
@@ -466,25 +766,90 @@ export function createPlayerControls(
     }
   };
 
+  const blurControls = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && bar.contains(active) && typeof active.blur === "function") {
+      suppressingFocusOutShow = true;
+      try {
+        active.blur();
+      } finally {
+        window.setTimeout(() => {
+          suppressingFocusOutShow = false;
+        }, 0);
+      }
+    }
+  };
+
+  const syncEndTimeVisual = () => {
+    const dur = getDuration();
+    const cur = isDraggingSeek ? dragTime : video.currentTime || 0;
+    const guestLocked = Boolean(options.isGuestLocked?.());
+    const skipAllowed = Boolean(options.isSkipAllowed?.()) && !guestLocked;
+    const skipSt = skipAllowed ? options.getSkipUiState?.() : null;
+    if (!isDraggingSeek && skipSt?.isFinishedAtOutro) {
+      timeEndDotEl.hidden = true;
+      timeEndEl.hidden = true;
+      lastEndText = "";
+      return;
+    }
+    let effectiveEnd = dur;
+    if (dur > 0 && skipSt && skipSt.autoSkip) {
+      const zones = getEffectivePlaybackZones(dur, skipSt);
+      if (
+        zones.outroStartSec !== null &&
+        (isDraggingSeek
+          ? cur < zones.outroStartSec - OUTRO_REARM_MARGIN_SEC
+          : skipSt.isOutroArmed && cur < zones.outroStartSec)
+      ) {
+        effectiveEnd = zones.outroStartSec;
+      }
+    }
+    const remaining = effectiveEnd - cur;
+    if (dur <= 0 || video.ended || remaining < 1) {
+      timeEndDotEl.hidden = true;
+      timeEndEl.hidden = true;
+      lastEndText = "";
+      return;
+    }
+    const rawRate = options.getDisplayPlaybackRate
+      ? options.getDisplayPlaybackRate()
+      : video.playbackRate || 1;
+    const rate = Number.isFinite(rawRate) && rawRate >= 0.25 ? rawRate : 1;
+    const endDate = new Date(Date.now() + (remaining / rate) * 1000);
+    const sys12h = detectSystem12HourClock();
+    const use12Hour = sys12h !== null ? sys12h : !isZh();
+    const label = t("player.endsAt", { time: formatClockTime(endDate, use12Hour) });
+    if (label !== lastEndText) {
+      lastEndText = label;
+      timeEndEl.textContent = label;
+    }
+    timeEndDotEl.hidden = false;
+    timeEndEl.hidden = false;
+  };
+
   const showControls = (keepOpen = false) => {
     if (destroyed) return;
     clearControlsTimer();
+    const inFullscreen = options.isFullscreen();
     const hasFocusInBar = Boolean(
       document.activeElement && bar.contains(document.activeElement)
     );
-    const pinned =
+    const hardPinned =
       video.paused ||
       video.ended ||
       isDraggingSeek ||
       menuOpen ||
+      skipMenuOpen ||
       reactMenuOpen ||
-      pointerOverBar ||
-      hasFocusInBar;
+      pointerOverBar;
+    const pinned = hardPinned || (!inFullscreen && hasFocusInBar);
 
     if (keepOpen || pinned) {
       setControlsVisibleClass(true);
+      syncEndTimeVisual();
       if (!pinned) {
-        const delayMs = isRecentTouch() ? 3500 : 2500;
+        const delayMs =
+          inFullscreen && hasFocusInBar ? 4000 : isRecentTouch() ? 3500 : 2500;
         controlsTimer = setTimeout(() => {
           const stillFocusedInBar = Boolean(
             document.activeElement && bar.contains(document.activeElement)
@@ -495,10 +860,14 @@ export function createPlayerControls(
             !video.ended &&
             !isDraggingSeek &&
             !menuOpen &&
+            !skipMenuOpen &&
             !reactMenuOpen &&
             !pointerOverBar &&
-            !stillFocusedInBar
+            (options.isFullscreen() || !stillFocusedInBar)
           ) {
+            if (options.isFullscreen() && stillFocusedInBar) {
+              blurControls();
+            }
             setControlsVisibleClass(false);
           }
         }, delayMs);
@@ -509,7 +878,15 @@ export function createPlayerControls(
   };
 
   const hideControlsNow = () => {
-    if (destroyed || video.paused || video.ended || isDraggingSeek || menuOpen || reactMenuOpen) {
+    if (
+      destroyed ||
+      video.paused ||
+      video.ended ||
+      isDraggingSeek ||
+      menuOpen ||
+      skipMenuOpen ||
+      reactMenuOpen
+    ) {
       return;
     }
     clearControlsTimer();
@@ -535,6 +912,8 @@ export function createPlayerControls(
 
   const openMenu = (focusFirst = false) => {
     if (menuOpen) return;
+    if (skipMenuOpen) closeSkipMenu();
+    if (reactMenuOpen) closeReactMenu();
     menuOpen = true;
     syncRightControls();
     menuEl.hidden = false;
@@ -549,6 +928,89 @@ export function createPlayerControls(
     }
   };
 
+  const closeSkipMenu = (restoreFocus = false, revertInputs = false) => {
+    if (!skipMenuOpen) return;
+    if (revertInputs) {
+      skipIntroRow.revertInput();
+      skipOutroRow.revertInput();
+    }
+    const hadFocusInMenu = Boolean(
+      restoreFocus && document.activeElement && skipMenuEl.contains(document.activeElement)
+    );
+    skipMenuOpen = false;
+    skipMenuEl.hidden = true;
+    skipBtn.setAttribute("aria-expanded", "false");
+    skipBtn.classList.remove("is-open");
+    showControls(true);
+    if (hadFocusInMenu) {
+      skipBtn.focus({ preventScroll: true });
+    }
+  };
+
+  const openSkipMenu = (focusFirst = false) => {
+    if (skipMenuOpen) return;
+    if (menuOpen) closeMenu();
+    if (reactMenuOpen) closeReactMenu();
+    skipMenuOpen = true;
+    syncSkipControls();
+    skipMenuEl.hidden = false;
+    skipBtn.setAttribute("aria-expanded", "true");
+    skipBtn.classList.add("is-open");
+    showControls(true);
+    if (focusFirst) {
+      skipAutoBtn.focus({ preventScroll: true });
+    }
+  };
+
+  const syncSkipControls = () => {
+    const guestLocked = Boolean(options.isGuestLocked?.());
+    const allowed = Boolean(options.isSkipAllowed?.()) && !guestLocked;
+    skipWrap.hidden = !allowed;
+    if (!allowed) {
+      if (skipMenuOpen) closeSkipMenu();
+      progressSkipIntro.hidden = true;
+      progressSkipOutro.hidden = true;
+      return;
+    }
+
+    const st = options.getSkipUiState?.();
+    if (!st) {
+      skipBtn.classList.remove("is-active");
+      skipBtn.setAttribute("aria-pressed", "false");
+      progressSkipIntro.hidden = true;
+      progressSkipOutro.hidden = true;
+      return;
+    }
+
+    skipBtn.classList.toggle("is-active", st.isButtonActive);
+    skipBtn.setAttribute("aria-pressed", String(st.isButtonActive));
+    skipBtn.setAttribute("aria-label", t("player.skipAria"));
+    skipBtn.title = t("player.skipAria");
+
+    skipAutoBtn.classList.toggle("is-active", st.autoSkip);
+    skipAutoBtn.setAttribute("aria-pressed", String(st.autoSkip));
+    skipAutoBtn.textContent = st.autoSkip ? t("player.skipOn") : t("player.skipOff");
+
+    skipIntroRow.setBtn.disabled = !st.canSetIntro;
+    skipOutroRow.setBtn.disabled = !st.canSetOutro;
+
+    const durReady = st.duration > 0;
+    skipIntroRow.inputEl.disabled = !durReady;
+    skipOutroRow.inputEl.disabled = !durReady;
+
+    if (document.activeElement !== skipIntroRow.inputEl) {
+      skipIntroRow.inputEl.value =
+        st.introEndSec !== null ? formatSkipTime(st.introEndSec) : "";
+    }
+    if (document.activeElement !== skipOutroRow.inputEl) {
+      skipOutroRow.inputEl.value =
+        st.outroStartSec !== null ? formatSkipTime(st.outroStartSec) : "";
+    }
+
+    skipIntroRow.clearBtn.hidden = st.introEndSec === null;
+    skipOutroRow.clearBtn.hidden = st.outroRemainSec === null;
+  };
+
   const syncProgressVisual = () => {
     const dur = getDuration();
     const cur = isDraggingSeek ? dragTime : video.currentTime || 0;
@@ -557,6 +1019,7 @@ export function createPlayerControls(
     progressThumb.style.left = `${pct}%`;
     timeCurEl.textContent = formatTime(cur);
     timeDurEl.textContent = formatTime(dur);
+    syncEndTimeVisual();
 
     progress.setAttribute("aria-valuemin", "0");
     progress.setAttribute("aria-valuemax", String(Math.round(dur)));
@@ -581,6 +1044,38 @@ export function createPlayerControls(
     const bufPct =
       dur > 0 ? Math.max(pct, Math.min(100, (bufferedEnd / dur) * 100)) : 0;
     progressBuffered.style.width = `${bufPct}%`;
+
+    const guestLocked = Boolean(options.isGuestLocked?.());
+    const skipAllowed = Boolean(options.isSkipAllowed?.()) && !guestLocked;
+    const skipSt = skipAllowed ? options.getSkipUiState?.() : null;
+    if (skipSt && dur > 0) {
+      const zones = getEffectivePlaybackZones(dur, skipSt);
+      if (zones.introEndSec !== null) {
+        const introPct = Math.max(0, Math.min(100, (zones.introEndSec / dur) * 100));
+        progressSkipIntro.style.left = "0%";
+        progressSkipIntro.style.width = `${introPct}%`;
+        progressSkipIntro.classList.toggle("is-dimmed", !skipSt.autoSkip);
+        progressSkipIntro.hidden = false;
+      } else {
+        progressSkipIntro.hidden = true;
+      }
+      if (zones.outroStartSec !== null) {
+        const startPct = Math.max(0, Math.min(100, (zones.outroStartSec / dur) * 100));
+        progressSkipOutro.style.left = `${startPct}%`;
+        progressSkipOutro.style.width = `${Math.max(0, 100 - startPct)}%`;
+        progressSkipOutro.classList.toggle("is-dimmed", !skipSt.autoSkip);
+        progressSkipOutro.hidden = false;
+      } else {
+        progressSkipOutro.hidden = true;
+      }
+    } else {
+      progressSkipIntro.hidden = true;
+      progressSkipOutro.hidden = true;
+    }
+
+    if (skipMenuOpen) {
+      syncSkipControls();
+    }
   };
 
   const syncVolumeVisual = () => {
@@ -637,10 +1132,15 @@ export function createPlayerControls(
     const pipAllowed = Boolean(options.isPipSupported?.());
     const pipActive = pipAllowed && Boolean(options.isPipActive?.());
 
-    if (upscaleBtn) {
+    const isUpscaleAllowed = () =>
+      typeof options.canUpscale === "function"
+        ? Boolean(options.canUpscale())
+        : Boolean(options.canUpscale);
+    const upAllowed = isUpscaleAllowed();
+    upscaleBtn.hidden = !upAllowed;
+    if (upAllowed) {
       upscaleBtn.disabled = pipActive;
-      const upActive =
-        !pipActive && Boolean(options.canUpscale && options.isUpscaleActive());
+      const upActive = !pipActive && Boolean(options.isUpscaleActive());
       upscaleBtn.classList.toggle("is-active", upActive);
       upscaleBtn.setAttribute("aria-pressed", String(upActive));
       upscaleBtn.setAttribute("aria-label", t("player.upscaleAria"));
@@ -680,6 +1180,8 @@ export function createPlayerControls(
     if (!wpActive && reactMenuOpen) {
       closeReactMenu();
     }
+    syncSkipControls();
+    syncEndTimeVisual();
   };
 
   const syncPlaybackStatusVisual = () => {
@@ -745,6 +1247,18 @@ export function createPlayerControls(
     progress.setAttribute("aria-label", t("player.seekAria"));
     volSlider.setAttribute("aria-label", t("player.volumeAria"));
     menuEl.setAttribute("aria-label", t("player.speedAria"));
+    skipMenuEl.setAttribute("aria-label", t("player.skipAria"));
+    skipAutoLabel.textContent = t("player.skipAuto");
+    skipIntroRow.labelEl.textContent = t("player.skipIntro");
+    skipOutroRow.labelEl.textContent = t("player.skipOutro");
+    skipIntroRow.setBtn.textContent = t("player.skipSet");
+    skipOutroRow.setBtn.textContent = t("player.skipSet");
+    skipIntroRow.setBtn.setAttribute("aria-label", t("player.skipSetIntroAria"));
+    skipOutroRow.setBtn.setAttribute("aria-label", t("player.skipSetOutroAria"));
+    skipIntroRow.inputEl.setAttribute("aria-label", t("player.skipIntroInputAria"));
+    skipOutroRow.inputEl.setAttribute("aria-label", t("player.skipOutroInputAria"));
+    skipIntroRow.clearBtn.setAttribute("aria-label", t("player.skipClearIntroAria"));
+    skipOutroRow.clearBtn.setAttribute("aria-label", t("player.skipClearOutroAria"));
     const reactGroupLabel = t("wp.reactionsAria");
     reactBar.setAttribute("aria-label", reactGroupLabel);
     reactMenuEl.setAttribute("aria-label", reactGroupLabel);
@@ -758,6 +1272,7 @@ export function createPlayerControls(
     syncPlaybackStatusVisual();
     syncVolumeVisual();
     syncRightControls();
+    syncEndTimeVisual();
   };
 
   const syncState = () => {
@@ -771,14 +1286,14 @@ export function createPlayerControls(
   const togglePlay = () => {
     if (options.isGuestLocked?.()) return;
     if (video.paused || video.ended) {
-      video.play().catch(() => {});
+      safePlay(video);
     } else {
       video.pause();
     }
   };
 
   // Prevent bar/menu clicks from bubbling into hitArea or container handlers
-  ([bar, menuEl, centerPlayBtn] as HTMLElement[]).forEach((el) => {
+  ([bar, menuEl, skipMenuEl, centerPlayBtn] as HTMLElement[]).forEach((el) => {
     el.addEventListener(
       "pointerdown",
       (e: PointerEvent) => {
@@ -795,6 +1310,7 @@ export function createPlayerControls(
     el.addEventListener("dblclick", stopEvent, { signal });
   });
   menuEl.addEventListener("click", stopEvent, { signal });
+  skipMenuEl.addEventListener("click", stopEvent, { signal });
 
   bar.addEventListener(
     "mouseenter",
@@ -831,6 +1347,8 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeSkipMenu();
+      closeReactMenu();
       options.onNextEpisode?.();
       if (e.detail > 0) nextEpBtn.blur();
       showControls(true);
@@ -842,11 +1360,13 @@ export function createPlayerControls(
     "click",
     (e) => {
       e.stopPropagation();
-      if (menuOpen || Date.now() - menuDismissedAt < 350) {
+      if (menuOpen || skipMenuOpen || reactMenuOpen || Date.now() - menuDismissedAt < 350) {
         if (menuOpen) closeMenu();
+        if (skipMenuOpen) closeSkipMenu();
+        if (reactMenuOpen) closeReactMenu();
         return;
       }
-      video.play().catch(() => {});
+      safePlay(video);
       if (e.detail > 0) centerPlayBtn.blur();
       showControls(true);
     },
@@ -908,26 +1428,58 @@ export function createPlayerControls(
     { signal }
   );
 
-  if (upscaleBtn) {
-    upscaleBtn.addEventListener(
-      "click",
-      (e) => {
-        e.stopPropagation();
-        closeMenu();
-        options.onToggleUpscale();
-        syncState();
-        if (e.detail > 0) upscaleBtn?.blur();
-        showControls(true);
-      },
-      { signal }
-    );
-  }
+  skipBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      const isKeyboard = e.detail === 0;
+      if (skipMenuOpen) closeSkipMenu(isKeyboard);
+      else openSkipMenu(isKeyboard);
+      if (!isKeyboard) skipBtn.blur();
+    },
+    { signal }
+  );
+
+  skipAutoBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      options.onToggleSkipAuto?.();
+      syncSkipControls();
+      syncProgressVisual();
+      if (e.detail > 0) skipAutoBtn.blur();
+      showControls(true);
+    },
+    { signal }
+  );
+
+  upscaleBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      const upAllowed =
+        typeof options.canUpscale === "function"
+          ? Boolean(options.canUpscale())
+          : Boolean(options.canUpscale);
+      if (!upAllowed) return;
+      closeMenu();
+      closeSkipMenu();
+      closeReactMenu();
+      options.onToggleUpscale();
+      syncState();
+      if (e.detail > 0) upscaleBtn.blur();
+      showControls(true);
+    },
+    { signal }
+  );
 
   surroundBtn.addEventListener(
     "click",
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeSkipMenu();
+      closeReactMenu();
       options.onToggleSurround?.();
       syncRightControls();
       if (e.detail > 0) surroundBtn.blur();
@@ -941,6 +1493,8 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeSkipMenu();
+      closeReactMenu();
       options.onTogglePip?.();
       syncRightControls();
       if (e.detail > 0) pipBtn.blur();
@@ -954,6 +1508,8 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeSkipMenu();
+      closeReactMenu();
       options.onToggleFullscreen();
       syncPlaybackStatusVisual();
       if (e.detail > 0) fsBtn.blur();
@@ -1117,7 +1673,6 @@ export function createPlayerControls(
         progress.releasePointerCapture(e.pointerId);
       }
     } catch {}
-    options.onSeekPreviewCancel?.();
     const dur = getDuration();
     if (dur > 0) {
       try {
@@ -1135,8 +1690,10 @@ export function createPlayerControls(
       lastTouchAt = Date.now();
       pointerOverBar = false;
       progressTooltip.hidden = true;
+      options.onSeekPreviewCancel?.();
     } else if (isRecentTouch() || outsideProgress) {
       progressTooltip.hidden = true;
+      options.onSeekPreviewCancel?.();
     }
     syncState();
     showControls(true);
@@ -1212,8 +1769,10 @@ export function createPlayerControls(
       const dx = Math.abs(e.clientX - touchStartX);
       const dy = Math.abs(e.clientY - touchStartY);
       if (dx >= 14 || dy >= 14) return;
-      if (menuOpen || Date.now() - menuDismissedAt < 350) {
+      if (menuOpen || skipMenuOpen || reactMenuOpen || Date.now() - menuDismissedAt < 350) {
         if (menuOpen) closeMenu();
+        if (skipMenuOpen) closeSkipMenu();
+        if (reactMenuOpen) closeReactMenu();
         showControls(true);
       } else if (
         container.classList.contains("is-controls-visible") &&
@@ -1239,8 +1798,10 @@ export function createPlayerControls(
     "click",
     (e: MouseEvent) => {
       if (isRecentTouch() || (e as any).pointerType === "touch") return;
-      if (menuOpen || Date.now() - menuDismissedAt < 350) {
+      if (menuOpen || skipMenuOpen || reactMenuOpen || Date.now() - menuDismissedAt < 350) {
         if (menuOpen) closeMenu();
+        if (skipMenuOpen) closeSkipMenu();
+        if (reactMenuOpen) closeReactMenu();
         return;
       }
       if (singleClickTimer) clearTimeout(singleClickTimer);
@@ -1265,6 +1826,8 @@ export function createPlayerControls(
         singleClickTimer = null;
       }
       if (menuOpen) closeMenu();
+      if (skipMenuOpen) closeSkipMenu();
+      if (reactMenuOpen) closeReactMenu();
       options.onToggleFullscreen();
     },
     { signal }
@@ -1334,10 +1897,24 @@ export function createPlayerControls(
   // Show control bar when navigating inside via Smart TV / keyboard focus (Chromium 56 lacks :focus-within)
   container.addEventListener("focusin", () => showControls(true), { signal });
   bar.addEventListener(
+    "keydown",
+    () => {
+      if (options.isFullscreen()) {
+        showControls(true);
+      }
+    },
+    { signal }
+  );
+  bar.addEventListener(
     "focusout",
     () => {
       window.setTimeout(() => {
-        if (!destroyed && !(document.activeElement && bar.contains(document.activeElement))) {
+        if (
+          !destroyed &&
+          !suppressingFocusOutShow &&
+          container.classList.contains("is-controls-visible") &&
+          !(document.activeElement && bar.contains(document.activeElement))
+        ) {
           showControls(true);
         }
       }, 0);
@@ -1355,9 +1932,17 @@ export function createPlayerControls(
         closeMenu();
       }
       if (
+        skipMenuOpen &&
+        !(target && (skipMenuEl.contains(target) || skipBtn.contains(target)))
+      ) {
+        menuDismissedAt = Date.now();
+        closeSkipMenu();
+      }
+      if (
         reactMenuOpen &&
         !(target && (reactMenuEl.contains(target) || reactToggleBtn.contains(target)))
       ) {
+        menuDismissedAt = Date.now();
         closeReactMenu();
       }
     },
@@ -1374,10 +1959,11 @@ export function createPlayerControls(
         e.key === "GoBack" ||
         e.keyCode === 10009 ||
         e.key === "XF86Back";
-      if (isBackOrEscape && (menuOpen || reactMenuOpen)) {
+      if (isBackOrEscape && (menuOpen || skipMenuOpen || reactMenuOpen)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (menuOpen) closeMenu(true);
+        if (skipMenuOpen) closeSkipMenu(true, true);
         if (reactMenuOpen) closeReactMenu();
         return;
       }
@@ -1446,18 +2032,32 @@ export function createPlayerControls(
   syncState();
   showControls(true);
 
+  endTimeTimer = setInterval(() => {
+    if (!destroyed && container.classList.contains("is-controls-visible")) {
+      syncEndTimeVisual();
+    }
+  }, 15_000);
+
   return {
     syncState,
     syncLang,
     showControls,
     resetPointerState,
+    blurControls,
     setSeekPreviewState,
-    isMenuOpen: () => menuOpen,
-    closeMenu,
+    isMenuOpen: () => menuOpen || skipMenuOpen,
+    closeMenu: (restoreFocus?: boolean) => {
+      closeMenu(restoreFocus);
+      closeSkipMenu(restoreFocus);
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       clearControlsTimer();
+      if (endTimeTimer) {
+        clearInterval(endTimeTimer);
+        endTimeTimer = null;
+      }
       reactResizeObserver?.disconnect();
       reactResizeObserver = null;
       if (singleClickTimer) {

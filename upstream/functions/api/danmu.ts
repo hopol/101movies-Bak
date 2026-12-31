@@ -1,4 +1,8 @@
 import {
+  type ApiCachePolicy,
+  buildApiCacheHeaders,
+} from "../_shared/cacheHeaders";
+import {
   DANMU_EMPTY_TTL_MS,
   DANMU_HIT_TTL_MS,
   DANMU_SPARSE_THRESHOLD,
@@ -11,12 +15,30 @@ import { fetchDanmuForMedia, getDanmuApiUrl } from "../_shared/danmuService";
 import { getTmdbKey } from "../_shared/tmdb";
 import { getTmdbCandidateMetadata } from "../_shared/tvboxService";
 
-const HIT_CACHE_CONTROL =
-  "public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400";
-const EMPTY_CACHE_CONTROL =
-  "public, max-age=1800, s-maxage=86400, stale-while-revalidate=86400";
-const ERROR_CACHE_CONTROL = "public, max-age=30, s-maxage=60";
-const STALE_CACHE_CONTROL = "public, max-age=600, s-maxage=3600";
+const HIT_CACHE_POLICY: ApiCachePolicy = {
+  browser: 3600,
+  edge: 604800,
+  swr: 86400,
+  sie: 86400,
+};
+const EMPTY_CACHE_POLICY: ApiCachePolicy = {
+  browser: 1800,
+  edge: 86400,
+  swr: 86400,
+  sie: 86400,
+};
+const ERROR_CACHE_POLICY: ApiCachePolicy = {
+  browser: 30,
+  edge: 60,
+  swr: 0,
+  sie: 0,
+};
+const STALE_CACHE_POLICY: ApiCachePolicy = {
+  browser: 600,
+  edge: 3600,
+  swr: 0,
+  sie: 0,
+};
 
 function parsePositiveInt(raw: string | null): number | undefined {
   if (!raw) return undefined;
@@ -26,14 +48,14 @@ function parsePositiveInt(raw: string | null): number | undefined {
 
 function jsonPayloadResponse(
   payload: string,
-  cacheControl: string,
+  cachePolicy: ApiCachePolicy,
   cacheTag: string
 ): Response {
   return new Response(payload, {
     status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": cacheControl,
+      ...buildApiCacheHeaders(cachePolicy),
       "X-Danmu-Cache": cacheTag,
     },
   });
@@ -70,8 +92,8 @@ export const onRequestGet: PagesFunction = async (context) => {
     return jsonPayloadResponse(
       cached.payload,
       cached.commentCount >= DANMU_SPARSE_THRESHOLD
-        ? HIT_CACHE_CONTROL
-        : EMPTY_CACHE_CONTROL,
+        ? HIT_CACHE_POLICY
+        : EMPTY_CACHE_POLICY,
       "D1-HIT"
     );
   }
@@ -79,6 +101,7 @@ export const onRequestGet: PagesFunction = async (context) => {
   let title = clientTitle;
   let enTitle = clientEnTitle;
   let year = clientYear;
+  let seriesYear = clientYear;
   let allowCacheWrite = Boolean(cacheKey);
 
   if (hasNumericId && id) {
@@ -101,6 +124,7 @@ export const onRequestGet: PagesFunction = async (context) => {
             type === "tv" && season
               ? meta.seasons?.find((s) => s.seasonNumber === season)?.airYear
               : undefined;
+          seriesYear = meta.releaseYear || clientYear;
           year =
             (seasonYear ? String(seasonYear) : undefined) ||
             meta.releaseYear ||
@@ -119,11 +143,18 @@ export const onRequestGet: PagesFunction = async (context) => {
   const danmuApiUrl = getDanmuApiUrl(env);
   if (!danmuApiUrl || !canLookup) {
     if (cached && cached.commentCount > 0) {
-      return jsonPayloadResponse(cached.payload, STALE_CACHE_CONTROL, "D1-STALE");
+      return jsonPayloadResponse(cached.payload, STALE_CACHE_POLICY, "D1-STALE");
     }
     return Response.json(
       { comments: [] },
-      { headers: { "Cache-Control": "public, max-age=120, s-maxage=300" } }
+      {
+        headers: buildApiCacheHeaders({
+          browser: 120,
+          edge: 300,
+          swr: 0,
+          sie: 0,
+        }),
+      }
     );
   }
 
@@ -133,6 +164,7 @@ export const onRequestGet: PagesFunction = async (context) => {
       title,
       enTitle,
       year,
+      seriesYear,
       season,
       episode,
       danmuApiUrl,
@@ -140,12 +172,12 @@ export const onRequestGet: PagesFunction = async (context) => {
 
     if (data.comments.length === 0) {
       if (cached && cached.commentCount > 0) {
-        return jsonPayloadResponse(cached.payload, STALE_CACHE_CONTROL, "D1-STALE");
+        return jsonPayloadResponse(cached.payload, STALE_CACHE_POLICY, "D1-STALE");
       }
       if (hadError) {
         return jsonPayloadResponse(
           JSON.stringify({ comments: [] }),
-          ERROR_CACHE_CONTROL,
+          ERROR_CACHE_POLICY,
           "ERR-FALLBACK"
         );
       }
@@ -178,18 +210,18 @@ export const onRequestGet: PagesFunction = async (context) => {
     return jsonPayloadResponse(
       payload,
       data.comments.length >= DANMU_SPARSE_THRESHOLD
-        ? HIT_CACHE_CONTROL
-        : EMPTY_CACHE_CONTROL,
+        ? HIT_CACHE_POLICY
+        : EMPTY_CACHE_POLICY,
       "MISS"
     );
   } catch (err) {
     console.error("Failed to fetch danmu:", err);
     if (cached && cached.commentCount > 0) {
-      return jsonPayloadResponse(cached.payload, STALE_CACHE_CONTROL, "D1-STALE");
+      return jsonPayloadResponse(cached.payload, STALE_CACHE_POLICY, "D1-STALE");
     }
     return jsonPayloadResponse(
       JSON.stringify({ comments: [] }),
-      ERROR_CACHE_CONTROL,
+      ERROR_CACHE_POLICY,
       "ERR-FALLBACK"
     );
   }

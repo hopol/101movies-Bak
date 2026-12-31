@@ -21,11 +21,20 @@ import {
   getDanmuApiUrl,
 } from "./functions/_shared/danmuService";
 import {
+  buildForbiddenResponse,
+  evaluateApiTokenGuard,
+  isLocalDevHost,
+  isOgApiPath,
+  isVodProxyApiPath,
+} from "./functions/_shared/apiGuard";
+import { createNodeSqliteD1 } from "./src/server/nodeSqliteD1";
+import {
   extractSyncGroupIdFromHeader,
   handleCreateSyncCode,
   handleGetSyncState,
   handlePairSyncCode,
   handleUpdateSyncState,
+  type SyncEnv,
 } from "./functions/_shared/syncService";
 import {
   handleVodProxyRequest,
@@ -57,9 +66,31 @@ async function startServer() {
   }
 
   const app = express();
-  const PORT = 3000;
+  app.set("trust proxy", 1);
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: "512kb" }));
+
+  app.use("/api", (req, res, next) => {
+    if (req.method === "OPTIONS") return next();
+    const proto = req.protocol || "http";
+    const host = req.get("host") || `localhost:${PORT}`;
+    const reqUrl = new URL(req.originalUrl, `${proto}://${host}`);
+    if (
+      isOgApiPath(reqUrl.pathname) ||
+      isVodProxyApiPath(reqUrl.pathname) ||
+      isLocalDevHost(reqUrl)
+    ) {
+      return next();
+    }
+    const tokenGuard = evaluateApiTokenGuard(reqUrl, process.env);
+    if (tokenGuard.enforced && !tokenGuard.allowed) {
+      const forbidden = buildForbiddenResponse(reqUrl, undefined, undefined, true);
+      forbidden.headers.forEach((val, key) => res.setHeader(key, val));
+      return forbidden.text().then((body) => res.status(403).send(body));
+    }
+    return next();
+  });
 
   app.get("/api/stats", (_req, res) => {
     res.setHeader("Cache-Control", "public, max-age=60");
@@ -295,8 +326,24 @@ async function startServer() {
     }
   });
 
-  // Device Sync Routes (uses in-memory fallback when Cloudflare D1 is absent)
-  const localSyncEnv = { ...process.env, allowMemoryFallback: true };
+  // Device Sync Routes (SQLite when SYNC_SQLITE_PATH is set, in-memory fallback for local dev)
+  const syncSqlitePath = (process.env.SYNC_SQLITE_PATH || "").trim();
+  const sqliteSyncDb = syncSqlitePath
+    ? await createNodeSqliteD1(syncSqlitePath)
+    : null;
+  if (sqliteSyncDb) {
+    console.log(`[sync] Using SQLite storage at ${syncSqlitePath}`);
+    const closeDb = () => {
+      try {
+        sqliteSyncDb.close();
+      } catch {}
+    };
+    process.once("SIGTERM", closeDb);
+    process.once("SIGINT", closeDb);
+  }
+  const localSyncEnv: SyncEnv = sqliteSyncDb
+    ? { ...process.env, DB: sqliteSyncDb }
+    : { ...process.env, allowMemoryFallback: true };
 
   app.post("/api/sync/code", async (req, res) => {
     try {

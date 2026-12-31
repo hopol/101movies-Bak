@@ -332,6 +332,7 @@ function attachSpatialNavigation() {
     } else if (dir === "left" || dir === "right") {
       const browsePage = active.closest<HTMLElement>(".browse-page");
       if (browsePage && active.closest(".media-grid")) {
+        e.preventDefault();
         browsePage.dispatchEvent(
           new CustomEvent("grid-edge-page", { detail: { dir } })
         );

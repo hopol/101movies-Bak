@@ -1,7 +1,12 @@
 import {
+  buildApiCacheHeaders,
+  NO_STORE_CACHE_HEADERS,
+} from "../../../_shared/cacheHeaders";
+import {
   fetchTmdb,
   getRegionalCategoryConfig,
   getTmdbKey,
+  isPartialTmdbList,
   isRegionalCategory,
   isValidGenreParam,
   resolveTmdbGenre,
@@ -18,14 +23,14 @@ export const onRequestGet: PagesFunction = async (context) => {
   if (!/^(19|20)\d{2}$/.test(year)) {
     return Response.json(
       { error: "Invalid year" },
-      { status: 400, headers: { "Cache-Control": "no-store" } }
+      { status: 400, headers: NO_STORE_CACHE_HEADERS }
     );
   }
   const genre = url.searchParams.get("genre")?.trim() || "";
   if (!isValidGenreParam(genre)) {
     return Response.json(
       { error: "Invalid genre" },
-      { status: 400, headers: { "Cache-Control": "no-store" } }
+      { status: 400, headers: NO_STORE_CACHE_HEADERS }
     );
   }
   configureVodSitesFromEnv(context.env as Record<string, any>);
@@ -63,24 +68,40 @@ export const onRequestGet: PagesFunction = async (context) => {
       (context.env as any)?.CATALOG_DB
     );
     const hasResults = Array.isArray(data?.results) && data.results.length > 0;
+    const isPartial = isPartialTmdbList(data);
     const isPastYear = Number(year) < currentYear;
-    const cacheControl = !hasResults
-      ? "public, max-age=0, s-maxage=60"
+    const cacheHeaders = !hasResults
+      ? buildApiCacheHeaders({ browser: 0, edge: 60, swr: 0, sie: 0 })
+      : isPartial
+      ? buildApiCacheHeaders({ browser: 60, edge: 60, swr: 0, sie: 0 })
       : isPastYear
-      ? "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400"
+      ? buildApiCacheHeaders({
+          browser: 3600,
+          edge: 86400,
+          swr: 86400,
+          sie: 86400,
+        })
       : type === "movie"
-      ? "public, max-age=1800, s-maxage=21600, stale-while-revalidate=86400"
-      : "public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400";
+      ? buildApiCacheHeaders({
+          browser: 1800,
+          edge: 21600,
+          swr: 86400,
+          sie: 86400,
+        })
+      : buildApiCacheHeaders({
+          browser: 1800,
+          edge: 14400,
+          swr: 86400,
+          sie: 86400,
+        });
     return Response.json(data, {
-      headers: {
-        "Cache-Control": cacheControl,
-      },
+      headers: cacheHeaders,
     });
   } catch (err: any) {
     console.error(err);
     return Response.json(
       { error: "Failed to fetch from TMDB" },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      { status: 500, headers: NO_STORE_CACHE_HEADERS }
     );
   }
 };

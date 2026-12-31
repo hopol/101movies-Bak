@@ -6,7 +6,9 @@ import {
 } from "../api";
 import { onLangChange, t } from "../i18n";
 import { stripM3u8Ads } from "../m3u8Filter";
+import { IS_LEGACY_ES5_ENGINE } from "../polyfills";
 import type { DanmakuTuple } from "../types";
+import { safePlay } from "../utils";
 import {
   createDanmakuOverlay,
   DanmakuOverlayController,
@@ -22,6 +24,11 @@ import {
   SeekPreviewController,
 } from "./SeekPreview";
 import {
+  createSkipSegmentsController,
+  isDesktopSkipSupported,
+  type SkipSegmentsController,
+} from "./SkipSegments";
+import {
   createSurroundUpmixer,
   readSurroundPreference,
   SurroundUpmixerController,
@@ -32,9 +39,13 @@ import {
 } from "./TsPtsAdDetector";
 import {
   createVideoUpscaler,
+  isAndroidHdrCandidate,
   isDesktopUpscaleSupported,
+  probeAndroidHdrEnhanceSupported,
+  readAndroidHdrSessionPreference,
   readUpscalePreference,
   VideoUpscalerController,
+  writeAndroidHdrSessionPreference,
   writeUpscalePreference,
 } from "./VideoUpscaler";
 
@@ -414,6 +425,10 @@ export interface HlsPlayerOptions {
   onUserVolumeInteraction?: () => void;
   isWatchPartyActive?: () => boolean;
   onSendReaction?: (id: number) => void;
+  skipContext?: { showId: string; seasonNumber: number } | null;
+  onHostIntroSkip?: (targetSec: number) => boolean;
+  onOutroReached?: () => { advance: boolean; pauseAndFinish: boolean };
+  onClearOutroFinished?: () => void;
 }
 
 export interface HlsPlayerController {
@@ -470,11 +485,16 @@ export function createHlsPlayer(
   let danmaku: DanmakuOverlayController | null = null;
   let seekPreview: SeekPreviewController | null = null;
   let ptsAdDetector: TsPtsAdDetectorController | null = null;
+  let skipSegments: SkipSegmentsController | null = null;
   let surround: SurroundUpmixerController | null = null;
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
   const desktopUpscale = isDesktopUpscaleSupported();
+  const androidHdrCandidate = !desktopUpscale && isAndroidHdrCandidate();
   const desktopSeekPreview = isDesktopSeekPreviewSupported();
+  let enhanceMode: "none" | "desktop" | "android-hdr" = desktopUpscale
+    ? "desktop"
+    : "none";
   let danmakuActive = Boolean(options.danmakuEnabled);
   let isUpscaleMode = desktopUpscale ? readUpscalePreference() : false;
   let resumeUpscaleAfterPip = false;
@@ -486,6 +506,15 @@ export function createHlsPlayer(
   let playbackGen = 0;
   let pendingSeek = options.initialTime ?? 0;
   let initialSeekApplied = false;
+  let initialSeekInFlight = false;
+  let initialSeekTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearInitialSeekInFlight = () => {
+    initialSeekInFlight = false;
+    if (initialSeekTimer !== null) {
+      clearTimeout(initialSeekTimer);
+      initialSeekTimer = null;
+    }
+  };
   let autoplayMutedGuard = false;
   let guestAutoplayBannerEl: HTMLButtonElement | null = null;
   let guestAutoplayBannerMode: "none" | "unmute" | "sync-unmute" = "none";
@@ -724,7 +753,7 @@ export function createHlsPlayer(
         } else {
           if (isUpscaleMode) suspendUpscaleForPip();
           if (video.paused && video.readyState >= 1) {
-            video.play().catch(() => {});
+            safePlay(video);
           }
           v.webkitSetPresentationMode("picture-in-picture");
         }
@@ -755,11 +784,19 @@ export function createHlsPlayer(
     if (destroyed || !upscaler || isPipActive()) return;
     resumeUpscaleAfterPip = false;
     if (isUpscaleMode) {
-      writeUpscalePreference(false);
+      if (enhanceMode === "desktop") {
+        writeUpscalePreference(false);
+      } else if (enhanceMode === "android-hdr") {
+        writeAndroidHdrSessionPreference(false);
+      }
       disableUpscale();
     } else {
       isUpscaleMode = true;
-      writeUpscalePreference(true);
+      if (enhanceMode === "desktop") {
+        writeUpscalePreference(true);
+      } else if (enhanceMode === "android-hdr") {
+        writeAndroidHdrSessionPreference(true);
+      }
       upscaler.setEnabled(true);
       controls?.syncState();
     }
@@ -773,10 +810,11 @@ export function createHlsPlayer(
     });
   }
 
-  if (desktopUpscale) {
+  const mountUpscaler = (mode: "desktop" | "android-hdr") => {
     upscaler = createVideoUpscaler({
       container,
       video,
+      mode,
       initialEnabled: isUpscaleMode,
       isAnimation: Boolean(options.isAnimation),
       onActiveChange: (active) => {
@@ -788,11 +826,7 @@ export function createHlsPlayer(
       },
       onTaintedSource: () => {
         if (destroyed) return;
-        if (
-          !triedDirectCors &&
-          !isHttpOnHttps &&
-          !alreadyProxied
-        ) {
+        if (!triedDirectCors && !isHttpOnHttps && !alreadyProxied) {
           triedDirectCors = true;
           pendingSeek = video.currentTime || pendingSeek;
           video.crossOrigin = "anonymous";
@@ -804,10 +838,31 @@ export function createHlsPlayer(
       onDisable: () => {
         if (!destroyed && isUpscaleMode) {
           isUpscaleMode = false;
+          if (mode === "android-hdr") {
+            writeAndroidHdrSessionPreference(false);
+          }
           container.classList.remove("is-upscaling");
           controls?.syncState();
         }
       },
+    });
+  };
+
+  if (desktopUpscale) {
+    mountUpscaler("desktop");
+  } else if (androidHdrCandidate) {
+    void probeAndroidHdrEnhanceSupported().then((supported) => {
+      if (destroyed || !supported || upscaler) return;
+      enhanceMode = "android-hdr";
+      const wantEnabled = readAndroidHdrSessionPreference();
+      if (wantEnabled && isPipActive()) {
+        resumeUpscaleAfterPip = true;
+        isUpscaleMode = false;
+      } else {
+        isUpscaleMode = wantEnabled;
+      }
+      mountUpscaler("android-hdr");
+      controls?.syncState();
     });
   }
 
@@ -829,6 +884,53 @@ export function createHlsPlayer(
     isDisabled: options.isGuestLocked,
   });
 
+  const isAnyProgrammaticSeek = () =>
+    Boolean(
+      options.isProgrammaticSeek?.() ||
+        ptsAdDetector?.isInternalSkip() ||
+        skipSegments?.isInternalSkip() ||
+        initialSeekInFlight ||
+        (pendingSeek > 0 && !initialSeekApplied)
+    );
+
+  if (options.skipContext && isDesktopSkipSupported()) {
+    skipSegments = createSkipSegmentsController({
+      video,
+      showId: options.skipContext.showId,
+      seasonNumber: options.skipContext.seasonNumber,
+      initialTime: options.initialTime ?? 0,
+      isGuestLocked: options.isGuestLocked,
+      isProgrammaticSeek: () =>
+        Boolean(
+          options.isProgrammaticSeek?.() ||
+            ptsAdDetector?.isInternalSkip() ||
+            initialSeekInFlight ||
+            (pendingSeek > 0 && !initialSeekApplied)
+        ),
+      onIntroSkip: (targetSec) => {
+        if (options.onHostIntroSkip?.(targetSec)) {
+          return;
+        }
+        try {
+          video.currentTime = targetSec;
+        } catch {}
+      },
+      onOutroReached: () => {
+        const res = options.onOutroReached?.();
+        if (res?.pauseAndFinish) {
+          try {
+            video.pause();
+          } catch {}
+          controls?.syncState();
+          controls?.showControls(true);
+        }
+      },
+      onStateChange: () => {
+        controls?.syncState();
+      },
+    });
+  }
+
   surround = createSurroundUpmixer({
     video,
     isMseActive: () => !isMp4 && hls !== null,
@@ -842,13 +944,35 @@ export function createHlsPlayer(
     container,
     video,
     signal,
-    canUpscale: Boolean(upscaler),
+    canUpscale: () => enhanceMode !== "none",
     isUpscaleActive: () => isUpscaleMode,
     onToggleUpscale: toggleUpscale,
     getSurroundChannels: () => surround?.getTargetChannels() || 0,
     isSurroundActive: () => Boolean(surround?.isEnabled()),
     onToggleSurround: () => {
       surround?.toggle();
+    },
+    isSkipAllowed: () => Boolean(skipSegments) && !options.isGuestLocked?.(),
+    getSkipUiState: () => (skipSegments ? skipSegments.getUiState() : null),
+    onToggleSkipAuto: () => {
+      if (!skipSegments) return;
+      skipSegments.setAutoSkip(!skipSegments.getUiState().autoSkip);
+    },
+    onSetSkipIntroCurrent: () => {
+      skipSegments?.setIntroToCurrent();
+    },
+    onEditSkipIntro: (raw) =>
+      skipSegments ? skipSegments.setIntroTimestamp(raw) : false,
+    onClearSkipIntro: () => {
+      skipSegments?.clearIntro();
+    },
+    onSetSkipOutroCurrent: () => {
+      skipSegments?.setOutroToCurrent();
+    },
+    onEditSkipOutro: (raw) =>
+      skipSegments ? skipSegments.setOutroTimestamp(raw) : false,
+    onClearSkipOutro: () => {
+      skipSegments?.clearOutro();
     },
     isDanmakuAllowed: () =>
       options.isDanmakuAllowed ? options.isDanmakuAllowed() : desktopDanmaku,
@@ -884,9 +1008,16 @@ export function createHlsPlayer(
     if (pendingSeek > 0 && !initialSeekApplied) {
       initialSeekApplied = true;
       if (Math.abs(video.currentTime - pendingSeek) > 2) {
+        clearInitialSeekInFlight();
+        initialSeekInFlight = true;
+        initialSeekTimer = setTimeout(clearInitialSeekInFlight, 2000);
         try {
           video.currentTime = pendingSeek;
-        } catch {}
+        } catch {
+          clearInitialSeekInFlight();
+        }
+      } else {
+        pendingSeek = 0;
       }
     }
     if (initialPausedPending) {
@@ -933,7 +1064,21 @@ export function createHlsPlayer(
     checkResolution(video.videoWidth, video.videoHeight);
   };
 
-  video.addEventListener("loadedmetadata", handleVideoDims, { signal });
+  video.addEventListener(
+    "loadedmetadata",
+    () => {
+      handleVideoDims();
+      skipSegments?.onMetadataReady();
+    },
+    { signal }
+  );
+  video.addEventListener(
+    "durationchange",
+    () => {
+      skipSegments?.onMetadataReady();
+    },
+    { signal }
+  );
   video.addEventListener("resize", handleVideoDims, { signal });
   onLangChange(() => {
     if (destroyed) return;
@@ -978,6 +1123,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "seeked",
     () => {
+      clearInitialSeekInFlight();
       if (initialSeekApplied && pendingSeek > 0) {
         pendingSeek = 0;
       }
@@ -988,6 +1134,7 @@ export function createHlsPlayer(
     "timeupdate",
     () => {
       ptsAdDetector?.onTimeUpdate();
+      skipSegments?.onTimeUpdate();
       if (video.currentTime > 0) {
         if (
           initialSeekApplied &&
@@ -1053,6 +1200,10 @@ export function createHlsPlayer(
       resetTrackingSegment();
       ptsAdDetector?.onSeek();
       ptsAdDetector?.onPlaybackStateChange();
+      if (!isAnyProgrammaticSeek()) {
+        options.onClearOutroFinished?.();
+      }
+      skipSegments?.onSeeking();
     },
     { signal }
   );
@@ -1068,6 +1219,8 @@ export function createHlsPlayer(
     "play",
     () => {
       ptsAdDetector?.onPlaybackStateChange();
+      skipSegments?.onPlay();
+      options.onClearOutroFinished?.();
     },
     { signal }
   );
@@ -1207,7 +1360,7 @@ export function createHlsPlayer(
       });
       // NOTE: DO NOT raise buffer limits; capped for low-RAM Smart TVs (Samsung Tizen 4.0) to avoid OOM crashes.
       hls = new Hls({
-        enableWorker: true,
+        enableWorker: !IS_LEGACY_ES5_ENGINE,
         lowLatencyMode: false,
         maxBufferLength: 60,
         maxBufferSize: 60000000,
@@ -1273,14 +1426,9 @@ export function createHlsPlayer(
         ptsAdDetector?.onFragBuffered();
       });
 
-      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (destroyed || gen !== playbackGen) return;
         applyInitialSeekAndPlay();
-        if (Array.isArray(data.levels) && data.levels.length > 0) {
-          const maxW = Math.max(...data.levels.map((l) => l.width || 0));
-          const maxH = Math.max(...data.levels.map((l) => l.height || 0));
-          checkResolution(maxW, maxH);
-        }
       });
 
       hls.on(Hls.Events.ERROR, (_, data) => {
@@ -1434,7 +1582,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "pause",
     () => {
-      if (!destroyed && video.currentTime > 0) {
+      if (!destroyed && video.currentTime > 0 && !skipSegments?.isFinishedAtOutro()) {
         options.onPersistProgress?.(video.currentTime, video.duration || 0);
       }
     },
@@ -1443,7 +1591,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "seeked",
     () => {
-      if (!destroyed && video.currentTime > 0 && !options.isProgrammaticSeek?.()) {
+      if (!destroyed && video.currentTime > 0 && !isAnyProgrammaticSeek()) {
         options.onPersistProgress?.(video.currentTime, video.duration || 0);
       }
     },
@@ -1487,6 +1635,9 @@ export function createHlsPlayer(
     }
     syncFullscreenClass();
     controls?.resetPointerState();
+    if (fsEl) {
+      controls?.blurControls();
+    }
     controls?.syncState();
     controls?.showControls(true);
   };
@@ -1510,6 +1661,9 @@ export function createHlsPlayer(
       ) {
         return;
       }
+      if (document.querySelector(".modal-backdrop")) {
+        return;
+      }
       const isFullscreenActive = Boolean(
         document.fullscreenElement || (document as any).webkitFullscreenElement
       );
@@ -1518,14 +1672,14 @@ export function createHlsPlayer(
         tag === "a" ||
         Boolean(
           activeEl?.closest(
-            ".player-bottom-bar, .back-btn, .episodes-popover, .modal-backdrop, .pctrl-menu, .pctrl-progress"
+            ".player-bottom-bar, .back-btn, .episodes-popover, .modal-backdrop, .pctrl-menu, .pctrl-skip-menu, .pctrl-progress"
           )
         );
       const inPlayerControls = Boolean(
-        activeEl?.closest(".pctrl-menu, .pctrl-bar")
+        activeEl?.closest(".pctrl-menu, .pctrl-skip-menu, .pctrl-bar")
       );
       const onSeekVolOrMenu = Boolean(
-        activeEl?.closest(".pctrl-progress, .pctrl-vol-slider, .pctrl-menu")
+        activeEl?.closest(".pctrl-progress, .pctrl-vol-slider, .pctrl-menu, .pctrl-skip-menu")
       );
       if (
         (!isFullscreenActive &&
@@ -1548,20 +1702,20 @@ export function createHlsPlayer(
       ) {
         if (!guestLocked) {
           e.preventDefault();
-          if (video.paused) video.play().catch(() => {});
+          if (video.paused) safePlay(video);
           else video.pause();
         }
         controls?.showControls(true);
       } else if (e.code === "Space" || e.code === "MediaPlayPause" || keyCode === 10252) {
         if (guestLocked) return;
         e.preventDefault();
-        if (video.paused) video.play().catch(() => {});
+        if (video.paused) safePlay(video);
         else video.pause();
         controls?.showControls(true);
       } else if (e.code === "MediaPlay" || keyCode === 415) {
         if (guestLocked) return;
         e.preventDefault();
-        video.play().catch(() => {});
+        safePlay(video);
         controls?.showControls(true);
       } else if (e.code === "MediaPause" || keyCode === 19) {
         if (guestLocked) return;
@@ -1789,6 +1943,7 @@ export function createHlsPlayer(
       if (destroyed) return;
       destroyed = true;
       playbackGen++;
+      clearInitialSeekInFlight();
       isUpscaleMode = false;
       resumeUpscaleAfterPip = false;
       isContainerFullscreen = false;
@@ -1814,6 +1969,8 @@ export function createHlsPlayer(
       seekPreview = null;
       ptsAdDetector?.destroy();
       ptsAdDetector = null;
+      skipSegments?.destroy();
+      skipSegments = null;
       surround?.destroy();
       surround = null;
       upscaler?.destroy();

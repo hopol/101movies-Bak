@@ -4032,6 +4032,14 @@ function assembleSeasonSourcesFromBatches(params: {
     const vodYearMatch = String(item.vod_year || "").match(/(19|20)\d{2}/);
     const vodYear = vodYearMatch ? vodYearMatch[0] : "";
     const parsed = parseSeasonInfo(vodName);
+    const parsedBaseNorm = normalizeTitleForComparison(parsed.baseTitle);
+    const parsedBaseIsSeries = fallbackTitles.some(
+      (pt) => parsedBaseNorm === pt.target || parsedBaseNorm === pt.normFullTarget
+    );
+    const hasExplicitTitleSeason =
+      parsed.seasonNumber !== null && parsedBaseIsSeries;
+    const hasExplicitSeasonConflict =
+      hasExplicitTitleSeason && parsed.seasonNumber !== seasonNumber;
     const pubDays = getEffectivePubDays(item, doubanDates);
     const dbId = extractDoubanId(item.vod_douban_id);
     const isOngoingNow = isOngoingCurrentYear(vodYear, vodRemarks);
@@ -4057,8 +4065,12 @@ function assembleSeasonSourcesFromBatches(params: {
     const bestTitleScore = Math.max(scoreAgainstSeason, scoreAgainstSeries);
 
     const dayDiff = getMinDayDiff(pubDays, targetAirDay);
-    const exactDateHit = dayDiff !== null && dayDiff <= 4;
+    const exactDateHit =
+      dayDiff !== null &&
+      dayDiff <= 4 &&
+      (!hasExplicitSeasonConflict || dayDiff <= 2);
     const intervalHit =
+      !hasExplicitSeasonConflict &&
       targetAirDay !== null &&
       epCount > 2 &&
       pubDays.some(
@@ -4078,8 +4090,12 @@ function assembleSeasonSourcesFromBatches(params: {
     }
 
     const strongTitleHit = distinctName
-      ? scoreAgainstSeason >= 185
-      : parsed.seasonNumber === seasonNumber && scoreAgainstSeries >= 185;
+      ? scoreAgainstSeason >= 185 && !hasExplicitSeasonConflict
+      : (parsed.seasonNumber === seasonNumber ||
+          (seasonNumber === 1 &&
+            parsed.seasonNumber === null &&
+            !parsed.isFinalSeason)) &&
+        scoreAgainstSeries >= 185;
     if (strongTitleHit) {
       const targetY = targetSeason?.airYear;
       const vodY = vodYear ? Number(vodYear) : NaN;
@@ -4213,15 +4229,21 @@ function assembleSeasonSourcesFromBatches(params: {
     const guo = siteItems.filter((c) => (c.explicitTitleLang || c.audioLang) === "国语");
     const neutral = siteItems.filter((c) => !c.explicitTitleLang && !c.audioLang);
 
-    if (neutral.length > 0 && (yue.length > 0 || guo.length > 0)) {
-      const s0 = buildSingleLang(neutral);
-      if (s0) results.push(s0);
-      const sy = buildSingleLang(yue, "粤语");
-      if (sy) results.push(sy);
-      const sg = buildSingleLang(guo, "国语");
-      if (sg) results.push(sg);
+    if (yue.length > 0 || guo.length > 0) {
+      if (neutral.length > 0) {
+        const s0 = buildSingleLang(neutral);
+        if (s0) results.push(s0);
+      }
+      if (yue.length > 0) {
+        const sy = buildSingleLang(yue, "粤语");
+        if (sy) results.push(sy);
+      }
+      if (guo.length > 0) {
+        const sg = buildSingleLang(guo, "国语");
+        if (sg) results.push(sg);
+      }
     } else {
-      const s0 = buildSingleLang(siteItems, yue.length === siteItems.length ? "粤语" : guo.length === siteItems.length ? "国语" : undefined);
+      const s0 = buildSingleLang(siteItems);
       if (s0) results.push(s0);
     }
   }

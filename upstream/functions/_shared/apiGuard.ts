@@ -1,32 +1,65 @@
 const LOCAL_DEV_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
-const PRIMARY_ORIGINS = new Set([
-  "https://101movies.cc",
-  "https://www.101movies.cc",
-  "https://101movies.pages.dev",
-]);
+const DEFAULT_SITE_DOMAIN = "101movies.cc";
 const PRIMARY_PREVIEW_ORIGIN_RE =
   /^https:\/\/[a-z0-9-]+\.101movies\.pages\.dev$/i;
+
+export function resolveSiteDomain(env?: Record<string, any>): string {
+  const raw =
+    typeof env?.SITE_DOMAIN === "string"
+      ? env.SITE_DOMAIN
+      : typeof env?.VITE_SITE_DOMAIN === "string"
+      ? env.VITE_SITE_DOMAIN
+      : "";
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "");
+  return cleaned || DEFAULT_SITE_DOMAIN;
+}
+
+export function getPrimaryOrigins(env?: Record<string, any>): Set<string> {
+  const domain = resolveSiteDomain(env);
+  return new Set([
+    `https://${domain}`,
+    `https://www.${domain}`,
+    "https://101movies.pages.dev",
+  ]);
+}
 
 export function isLocalDevHost(url: URL): boolean {
   const host = url.hostname.toLowerCase();
   return host === "localhost" || host === "127.0.0.1";
 }
 
-export function isBackupOrPreviewHost(url: URL): boolean {
-  return !isLocalDevHost(url) && !PRIMARY_ORIGINS.has(url.origin);
+export function isBackupOrPreviewHost(
+  url: URL,
+  env?: Record<string, any>
+): boolean {
+  return !isLocalDevHost(url) && !getPrimaryOrigins(env).has(url.origin);
 }
 
-function isPrimaryOrigin(candidate: string): boolean {
+function isPrimaryOrigin(
+  candidate: string,
+  env?: Record<string, any>
+): boolean {
   return (
-    PRIMARY_ORIGINS.has(candidate) || PRIMARY_PREVIEW_ORIGIN_RE.test(candidate)
+    getPrimaryOrigins(env).has(candidate) ||
+    PRIMARY_PREVIEW_ORIGIN_RE.test(candidate)
   );
 }
 
-export function isAllowedOrigin(candidate: string, url: URL): boolean {
+export function isAllowedOrigin(
+  candidate: string,
+  url: URL,
+  env?: Record<string, any>
+): boolean {
   if (!candidate || candidate === "null") return false;
   if (candidate === url.origin) return true;
   if (isLocalDevHost(url) && LOCAL_DEV_ORIGIN_RE.test(candidate)) return true;
-  if (isBackupOrPreviewHost(url) && isPrimaryOrigin(candidate)) return true;
+  if (isBackupOrPreviewHost(url, env) && isPrimaryOrigin(candidate, env)) {
+    return true;
+  }
   return false;
 }
 
@@ -74,7 +107,8 @@ export interface SameOriginGuardResult {
 export function evaluateSameOriginGuard(
   request: Request,
   url: URL,
-  requireSignal: boolean
+  requireSignal: boolean,
+  env?: Record<string, any>
 ): SameOriginGuardResult {
   const rawOrigin = request.headers.get("Origin");
   const rawReferer = request.headers.get("Referer");
@@ -87,7 +121,7 @@ export function evaluateSameOriginGuard(
 
   if (rawOrigin !== null) {
     const origin = rawOrigin.trim();
-    if (!isAllowedOrigin(origin, url)) {
+    if (!isAllowedOrigin(origin, url, env)) {
       return { allowed: false, corsOrigin: url.origin };
     }
     hasValidOrigin = true;
@@ -105,7 +139,7 @@ export function evaluateSameOriginGuard(
     } catch {
       return { allowed: false, corsOrigin: url.origin };
     }
-    if (!isAllowedOrigin(refOrigin, url)) {
+    if (!isAllowedOrigin(refOrigin, url, env)) {
       return { allowed: false, corsOrigin: url.origin };
     }
     hasValidReferer = true;
@@ -121,7 +155,7 @@ export function evaluateSameOriginGuard(
       fetchSite === "same-site" &&
       (hasValidOrigin || hasValidReferer);
     const allowBackupCrossOrigin =
-      isBackupOrPreviewHost(url) &&
+      isBackupOrPreviewHost(url, env) &&
       (fetchSite === "cross-site" || fetchSite === "same-site") &&
       (hasValidOrigin || hasValidReferer);
     if (

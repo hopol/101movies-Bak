@@ -17,20 +17,28 @@ const PKCS7_PAD_16 = new Uint8Array([
 export interface ExtractedH264Idr {
   kind: "idr";
   codec: string;
+  configSig: string;
   data: Uint8Array<ArrayBuffer>;
 }
 
 export type TsExtractResult =
   | ExtractedH264Idr
   | { kind: "need-more" }
+  | { kind: "unsupported-codec" }
   | { kind: "unsupported" };
 
 export type PreviewDecodeResult =
   | { status: "ok"; url: string; tainted: false }
   | { status: "aborted" }
   | { status: "fallback" }
+  | { status: "unsupported-codec" }
   | { status: "tainted" }
   | { status: "network-error" };
+
+export interface WebCodecsDecoderSession {
+  decode: (extracted: ExtractedH264Idr, signal?: AbortSignal) => Promise<any | null>;
+  close: () => void;
+}
 
 export interface StreamingAesDecryptor {
   push: (chunk: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>;
@@ -86,6 +94,15 @@ function toExactArrayBufferBytes(src: Uint8Array): Uint8Array<ArrayBuffer> {
 function hex2Upper(n: number): string {
   const s = (n & 0xff).toString(16).toUpperCase();
   return s.length < 2 ? `0${s}` : s;
+}
+
+function bytesToHexCompact(bytes: Uint8Array | null | undefined): string {
+  if (!bytes || bytes.byteLength === 0) return "";
+  let out = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    out += hex2Upper(bytes[i]);
+  }
+  return out;
 }
 
 function mergeByteChunks(
@@ -225,12 +242,15 @@ export function extractFirstH264IdrFromTs(
       cachedPpsNal = toExactArrayBufferBytes(check.ppsNal);
     }
     const effSps = check.sps || cachedSps;
+    const effSpsNal = check.spsNal || cachedSpsNal;
+    const effPpsNal = check.ppsNal || cachedPpsNal;
     if (check.hasIdr && effSps && (check.hasPps || cachedPpsNal)) {
       const codec = `avc1.${hex2Upper(effSps[1])}${hex2Upper(
         effSps[2]
       )}${hex2Upper(effSps[3])}`;
+      const configSig = `${codec}|${bytesToHexCompact(effSpsNal)}|${bytesToHexCompact(effPpsNal)}`;
       if (check.sps && check.hasPps) {
-        return { kind: "idr", codec, data: merged };
+        return { kind: "idr", codec, configSig, data: merged };
       }
       const parts: Uint8Array[] = [];
       let total = 0;
@@ -244,7 +264,7 @@ export function extractFirstH264IdrFromTs(
       }
       parts.push(merged);
       total += merged.byteLength;
-      return { kind: "idr", codec, data: mergeByteChunks(parts, total) };
+      return { kind: "idr", codec, configSig, data: mergeByteChunks(parts, total) };
     }
     return null;
   };
@@ -307,7 +327,7 @@ export function extractFirstH264IdrFromTs(
           k += 5 + esInfoLen;
         }
         if (videoPid < 0 && foundNonH264Video) {
-          return { kind: "unsupported" };
+          return { kind: "unsupported-codec" };
         }
       }
       continue;
@@ -616,6 +636,200 @@ async function decodeWithSingleConfig(
   }
 }
 
+const DECODER_IDLE_CLOSE_MS = 5000;
+
+export function createWebCodecsDecoderSession(): WebCodecsDecoderSession {
+  let decoder: any = null;
+  let configuredSig = "";
+  let pendingOutput: ((frame: any) => void) | null = null;
+  let decodeError: unknown = null;
+  let idleCloseTimer: ReturnType<typeof setTimeout> | null = null;
+  const hwFailedCodecs = new Set<string>();
+
+  const clearIdleClose = () => {
+    if (idleCloseTimer !== null) {
+      clearTimeout(idleCloseTimer);
+      idleCloseTimer = null;
+    }
+  };
+
+  const closeDecoder = () => {
+    clearIdleClose();
+    configuredSig = "";
+    pendingOutput = null;
+    decodeError = null;
+    const dec = decoder;
+    decoder = null;
+    if (dec) {
+      try {
+        dec.close();
+      } catch {}
+    }
+  };
+
+  const armIdleClose = () => {
+    clearIdleClose();
+    idleCloseTimer = setTimeout(() => {
+      idleCloseTimer = null;
+      closeDecoder();
+    }, DECODER_IDLE_CLOSE_MS);
+  };
+
+  const decodeOnce = async (
+    extracted: ExtractedH264Idr,
+    hwAccel: "prefer-hardware" | "no-preference",
+    allowReuse: boolean,
+    signal?: AbortSignal
+  ): Promise<any | null> => {
+    if (signal?.aborted) return null;
+    clearIdleClose();
+    const VideoDecoderCtor = (window as any).VideoDecoder;
+    const EncodedVideoChunkCtor = (window as any).EncodedVideoChunk;
+    const sig = `${hwAccel}|${extracted.configSig}`;
+    let capturedFrame: any = null;
+    let onAbort: (() => void) | null = null;
+    decodeError = null;
+
+    try {
+      if (
+        !allowReuse ||
+        !decoder ||
+        decoder.state !== "configured" ||
+        configuredSig !== sig
+      ) {
+        closeDecoder();
+        decoder = new VideoDecoderCtor({
+          output: (frame: any) => {
+            if (pendingOutput) {
+              pendingOutput(frame);
+            } else {
+              try {
+                frame.close();
+              } catch {}
+            }
+          },
+          error: (err: unknown) => {
+            decodeError = err;
+          },
+        });
+        decoder.configure({
+          codec: extracted.codec,
+          optimizeForLatency: true,
+          hardwareAcceleration: hwAccel,
+        });
+        configuredSig = sig;
+      }
+
+      if (signal?.aborted) {
+        closeDecoder();
+        return null;
+      }
+
+      pendingOutput = (frame: any) => {
+        if (!capturedFrame && !signal?.aborted) {
+          capturedFrame = frame;
+        } else {
+          try {
+            frame.close();
+          } catch {}
+        }
+      };
+
+      decoder.decode(
+        new EncodedVideoChunkCtor({
+          type: "key",
+          timestamp: 0,
+          data: extracted.data,
+        })
+      );
+
+      const flushPromise = decoder.flush();
+      flushPromise.catch(() => {});
+
+      if (signal) {
+        await new Promise<void>((resolve, reject) => {
+          if (signal.aborted) {
+            resolve();
+            return;
+          }
+          onAbort = () => resolve();
+          signal.addEventListener("abort", onAbort, { once: true });
+          flushPromise.then(() => resolve(), reject);
+        });
+      } else {
+        await flushPromise;
+      }
+
+      pendingOutput = null;
+      if (decodeError || signal?.aborted || !capturedFrame) {
+        if (capturedFrame) {
+          try {
+            capturedFrame.close();
+          } catch {}
+          capturedFrame = null;
+        }
+        closeDecoder();
+        return null;
+      }
+
+      armIdleClose();
+      return capturedFrame;
+    } catch {
+      if (capturedFrame) {
+        try {
+          capturedFrame.close();
+        } catch {}
+        capturedFrame = null;
+      }
+      closeDecoder();
+      return null;
+    } finally {
+      pendingOutput = null;
+      if (signal && onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
+    }
+  };
+
+  return {
+    async decode(
+      extracted: ExtractedH264Idr,
+      signal?: AbortSignal
+    ): Promise<any | null> {
+      if (signal?.aborted) return null;
+
+      if (!hwFailedCodecs.has(extracted.codec)) {
+        const hwSig = `prefer-hardware|${extracted.configSig}`;
+        const wasReused = Boolean(
+          decoder && decoder.state === "configured" && configuredSig === hwSig
+        );
+        let frame = await decodeOnce(extracted, "prefer-hardware", true, signal);
+        if (!frame && !signal?.aborted && wasReused) {
+          frame = await decodeOnce(extracted, "prefer-hardware", false, signal);
+        }
+        if (frame || signal?.aborted) {
+          return frame;
+        }
+        hwFailedCodecs.add(extracted.codec);
+      }
+
+      const swSig = `no-preference|${extracted.configSig}`;
+      const wasReusedSw = Boolean(
+        decoder && decoder.state === "configured" && configuredSig === swSig
+      );
+      let frame = await decodeOnce(extracted, "no-preference", true, signal);
+      if (!frame && !signal?.aborted && wasReusedSw) {
+        frame = await decodeOnce(extracted, "no-preference", false, signal);
+      }
+      return frame;
+    },
+    close() {
+      closeDecoder();
+      hwFailedCodecs.clear();
+    },
+  };
+}
+
 export async function decodeIdrToPreviewUrl(
   extracted: ExtractedH264Idr,
   canvas: HTMLCanvasElement,
@@ -623,15 +837,21 @@ export async function decodeIdrToPreviewUrl(
   maxWidth: number,
   maxHeight: number,
   jpegQuality: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  decoderSession?: WebCodecsDecoderSession | null
 ): Promise<PreviewDecodeResult> {
   if (signal?.aborted) {
     return { status: "aborted" };
   }
 
-  let frame = await decodeWithSingleConfig(extracted, "prefer-hardware", signal);
-  if (!frame && !signal?.aborted) {
-    frame = await decodeWithSingleConfig(extracted, "no-preference", signal);
+  let frame: any | null = null;
+  if (decoderSession) {
+    frame = await decoderSession.decode(extracted, signal);
+  } else {
+    frame = await decodeWithSingleConfig(extracted, "prefer-hardware", signal);
+    if (!frame && !signal?.aborted) {
+      frame = await decodeWithSingleConfig(extracted, "no-preference", signal);
+    }
   }
   if (!frame) {
     return signal?.aborted ? { status: "aborted" } : { status: "fallback" };
@@ -702,6 +922,7 @@ export async function decodePreviewFromBuffer(params: {
   maxHeight: number;
   jpegQuality: number;
   signal?: AbortSignal;
+  decoderSession?: WebCodecsDecoderSession | null;
 }): Promise<PreviewDecodeResult> {
   if (params.signal?.aborted) {
     return { status: "aborted" };
@@ -731,6 +952,9 @@ export async function decodePreviewFromBuffer(params: {
   }
 
   const extracted = extractFirstH264IdrFromTs(plainBytes, !params.truncated);
+  if (extracted.kind === "unsupported-codec") {
+    return { status: "unsupported-codec" };
+  }
   if (extracted.kind !== "idr") {
     return { status: "fallback" };
   }
@@ -742,7 +966,8 @@ export async function decodePreviewFromBuffer(params: {
     params.maxWidth,
     params.maxHeight,
     params.jpegQuality,
-    params.signal
+    params.signal,
+    params.decoderSession
   );
 }
 
@@ -756,6 +981,7 @@ export async function fetchAndDecodePreview(params: {
   maxHeight: number;
   jpegQuality: number;
   signal: AbortSignal;
+  decoderSession?: WebCodecsDecoderSession | null;
 }): Promise<PreviewDecodeResult> {
   const { url, aesKey, aesIv, signal } = params;
   if (signal.aborted) {
@@ -848,6 +1074,14 @@ export async function fetchAndDecodePreview(params: {
               } catch {}
               break;
             }
+            if (resExtract.kind === "unsupported-codec") {
+              abortedEarlyForIdr = true;
+              reader.cancel().catch(() => {});
+              try {
+                ctrl.abort();
+              } catch {}
+              return { status: "unsupported-codec" };
+            }
             if (resExtract.kind === "unsupported") {
               abortedEarlyForIdr = true;
               reader.cancel().catch(() => {});
@@ -885,6 +1119,9 @@ export async function fetchAndDecodePreview(params: {
         merged,
         rawTotal < STREAM_MAX_FETCH_BYTES
       );
+      if (finalExtract.kind === "unsupported-codec") {
+        return { status: "unsupported-codec" };
+      }
       if (finalExtract.kind === "idr") {
         extracted = finalExtract;
       }
@@ -901,10 +1138,14 @@ export async function fetchAndDecodePreview(params: {
       params.maxWidth,
       params.maxHeight,
       params.jpegQuality,
-      signal
+      signal,
+      params.decoderSession
     );
   } catch (err: any) {
-    if (signal.aborted || err?.name === "AbortError") {
+    if (signal.aborted) {
+      return { status: "aborted" };
+    }
+    if (err?.name === "AbortError") {
       return abortedEarlyForIdr ? { status: "fallback" } : { status: "aborted" };
     }
     return abortedEarlyForIdr ? { status: "fallback" } : { status: "network-error" };

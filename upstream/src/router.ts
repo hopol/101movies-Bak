@@ -16,6 +16,30 @@ let stageContainer: HTMLElement | null = null;
 let routeListener: RouteListener | null = null;
 let activeView: ViewCleanup | null = null;
 let currentHistoryIdx = 0;
+let lastTrackedPathname: string | null = null;
+
+function sendSpaViewPing(): void {
+  if (typeof window === "undefined" || typeof fetch !== "function") return;
+  try {
+    const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    void fetch(`/s/v.txt?_=${nonce}`, {
+      method: "GET",
+      cache: "no-store",
+      credentials: "omit",
+    }).catch(() => {});
+  } catch {}
+}
+
+function recordSpaView(resolvedPathname: string, isInitialMount: boolean): void {
+  if (isInitialMount || lastTrackedPathname === null) {
+    lastTrackedPathname = resolvedPathname;
+    return;
+  }
+  if (resolvedPathname !== lastTrackedPathname) {
+    lastTrackedPathname = resolvedPathname;
+    sendSpaViewPing();
+  }
+}
 
 function matchAndMount(pathname: string): boolean {
   if (!stageContainer) return false;
@@ -73,7 +97,7 @@ function syncRobotsMeta(pathname: string) {
   );
 }
 
-function renderCurrentRoute() {
+function renderCurrentRoute(isInitialMount = false) {
   if (!stageContainer) return;
 
   const pathname = window.location.pathname || "/";
@@ -100,11 +124,13 @@ function renderCurrentRoute() {
     window.history.replaceState({ idx: currentHistoryIdx }, "", "/");
     matchAndMount("/");
     syncRobotsMeta("/");
+    recordSpaView("/", isInitialMount);
     routeListener?.("/");
     return;
   }
 
   syncRobotsMeta(pathname);
+  recordSpaView(pathname, isInitialMount);
   routeListener?.(pathname);
 }
 
@@ -221,7 +247,7 @@ export function initRouter(
     { signal }
   );
 
-  renderCurrentRoute();
+  renderCurrentRoute(true);
 
   return () => {
     ac.abort();
@@ -229,5 +255,6 @@ export function initRouter(
     activeView = null;
     stageContainer = null;
     routeListener = null;
+    lastTrackedPathname = null;
   };
 }

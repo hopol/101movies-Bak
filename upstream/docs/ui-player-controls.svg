@@ -50,27 +50,27 @@
       <circle cx="174" cy="68" r="2.5" fill="#ffffff"/>
     </g>
 
-    <!-- Callout 2: Danmaku -->
+    <!-- Callout 2: Skip Intro & Outro -->
     <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
-      <text x="434" y="128" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">Danmaku</text>
-      <text x="434" y="145" fill="#a1a1aa" font-size="11">Desktop · 中文 UI</text>
-      <path d="M504 124 H568 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
-      <circle cx="568" cy="200" r="2.5" fill="#ffffff"/>
+      <text x="434" y="136" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">Skip Intro &amp; Outro</text>
+      <text x="434" y="153" fill="#a1a1aa" font-size="11">Auto skip · Per season</text>
+      <path d="M556 132 H612 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="612" cy="200" r="2.5" fill="#ffffff"/>
     </g>
 
     <!-- Callout 3: AI Enhance -->
     <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
-      <text x="466" y="74" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">AI Enhance</text>
-      <text x="466" y="91" fill="#a1a1aa" font-size="11">2× Upscale · Deband · Auto HDR</text>
-      <path d="M542 70 H656 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <text x="454" y="84" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">AI Enhance</text>
+      <text x="454" y="101" fill="#a1a1aa" font-size="11">2× Upscale · Deband · Auto HDR</text>
+      <path d="M532 80 H656 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
       <circle cx="656" cy="200" r="2.5" fill="#ffffff"/>
     </g>
 
     <!-- Callout 4: 5.1 / 7.1 Surround -->
     <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
-      <text x="610" y="32" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">5.1 / 7.1 Surround</text>
-      <text x="610" y="49" fill="#a1a1aa" font-size="11">Native Web Audio · Fullscreen</text>
-      <path d="M700 56 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <text x="628" y="34" fill="#ffffff" font-size="13" font-weight="600" letter-spacing="-0.1">5.1 / 7.1 Surround</text>
+      <text x="628" y="51" fill="#a1a1aa" font-size="11">Native Web Audio · Desktop</text>
+      <path d="M700 58 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
       <circle cx="700" cy="200" r="2.5" fill="#ffffff"/>
     </g>
 
@@ -99,6 +99,8 @@
     <rect x="28" y="188" width="784" height="4" rx="2" fill="rgba(255,255,255,0.22)"/>
     <rect x="28" y="188" width="462" height="4" rx="2" fill="rgba(255,255,255,0.38)"/>
     <rect x="28" y="188" width="264" height="4" rx="2" fill="#ffffff"/>
+    <rect x="28" y="188" width="44" height="4" rx="2" fill="rgba(250,204,21,0.88)"/>
+    <rect x="748" y="188" width="64" height="4" rx="2" fill="rgba(250,204,21,0.88)"/>
     <circle cx="292" cy="190" r="6" fill="#ffffff"/>
 
     <!-- Bottom Control Row: Left Side (frameless icons matching live .pctrl-btn) -->
@@ -123,20 +125,19 @@
 
     <text x="212" y="226" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="500">
       <tspan fill="#ffffff">14:44</tspan>
-      <tspan fill="rgba(255,255,255,0.5)"> / 48:20</tspan>
+      <tspan fill="rgba(255,255,255,0.58)"> / 48:20 · Ends 9:14PM</tspan>
     </text>
 
-    <!-- Bottom Control Row: Right Side (inactive frameless, active solid white circles on AI and 5.1) -->
-    <!-- Danmaku (inactive frameless) -->
-    <g transform="translate(558 212) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
-      <rect width="20" height="15" x="2" y="4.5" rx="2.5"/>
-      <path d="M6 9h5"/>
-      <path d="M14 9h4"/>
-      <path d="M8 12.5h6"/>
-    </g>
-
+    <!-- Bottom Control Row: Right Side (6 items — Danmaku is hidden on EN UI) -->
     <!-- Speed 1x (inactive frameless) -->
-    <text x="612" y="226.5" text-anchor="middle" fill="#ffffff" opacity="0.92" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600">1x</text>
+    <text x="568" y="226.5" text-anchor="middle" fill="#ffffff" opacity="0.92" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600">1x</text>
+
+    <!-- Skip Intro / Outro (active solid white circle) -->
+    <circle cx="612" cy="222" r="17" fill="#ffffff"/>
+    <g transform="translate(602 212) scale(0.833333)" fill="none" stroke="#000000" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5 6 6 6-6 6"/>
+      <path d="m13 6 6 6-6 6"/>
+    </g>
 
     <!-- AI Enhance (active solid white circle) -->
     <circle cx="656" cy="222" r="17" fill="#ffffff"/>
@@ -163,7 +164,7 @@
     </g>
 
     <!-- Fullscreen (inactive frameless) -->
-    <g transform="translate(778 213) scale(0.75)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <g transform="translate(779 213) scale(0.75)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
       <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
       <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
       <path d="M3 16v3a2 2 0 0 0 2 2h3"/>

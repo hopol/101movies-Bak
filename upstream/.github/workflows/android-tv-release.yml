@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -56,6 +58,76 @@ jobs:
           path: android-tv/build/101movies-tv.apk
           retention-days: 30
 
+      - name: Generate release notes
+        if: startsWith(github.ref, 'refs/tags/tv-v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const { execFileSync } = require("node:child_process");
+
+          const tag = String(process.env.TAG_NAME || "").trim();
+          const outPath = path.join(process.env.RUNNER_TEMP || "/tmp", "release-body.md");
+          const normVer = (v) => String(v || "").trim().replace(/^tv-v/i, "").replace(/^v/i, "");
+          const git = (args) => {
+            try {
+              return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+            } catch {
+              return "";
+            }
+          };
+
+          const lines = [];
+          let matchedManifest = false;
+          try {
+            const manifest = JSON.parse(fs.readFileSync("public/downloads/tv-version.json", "utf8"));
+            if (normVer(manifest.versionName) && normVer(manifest.versionName) === normVer(tag)) {
+              const noteEn = String(manifest.noteEn || "").trim();
+              const noteZh = String(manifest.noteZh || "").trim();
+              if (noteEn || noteZh) {
+                if (noteEn) lines.push(noteEn);
+                if (noteZh && noteZh !== noteEn) lines.push(noteZh);
+                matchedManifest = true;
+              }
+            }
+          } catch {}
+
+          if (!matchedManifest) {
+            const objType = tag ? git(["cat-file", "-t", `refs/tags/${tag}`]) : "";
+            const tagMsg =
+              objType === "tag"
+                ? git(["for-each-ref", `refs/tags/${tag}`, "--format=%(contents)"])
+                : "";
+            if (tagMsg) {
+              lines.push(tagMsg);
+            } else {
+              const prevTag = git(["describe", "--tags", "--abbrev=0", "--match", "tv-v*", `${tag}^`]);
+              const range = prevTag ? `${prevTag}..HEAD` : "HEAD";
+              let logOut = git(["log", range, "--pretty=format:%s", "--", "android-tv", "public/downloads/tv-version.json"]);
+              if (!logOut) {
+                logOut = git(["log", "-n", "5", "--pretty=format:%s", "--", "android-tv"]);
+              }
+              if (!logOut) {
+                logOut = git(["log", "-n", "1", "--pretty=format:%s"]);
+              }
+              const subjects = logOut
+                .split(/\r?\n/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (subjects.length > 0) {
+                lines.push(subjects.map((s) => `- ${s}`).join("\n"));
+              }
+            }
+          }
+
+          const installLine =
+            "Download `101movies-tv.apk` below (or via [101movies.cc](https://101movies.cc/downloads/101movies-tv.apk)) and sideload onto Android TV / Google TV.";
+          const body = lines.length > 0 ? `${lines.join("\n\n")}\n\n${installLine}\n` : `${installLine}\n`;
+          fs.writeFileSync(outPath, body, "utf8");
+          EOF
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/tv-v')
         uses: softprops/action-gh-release@v2
@@ -63,13 +135,4 @@ jobs:
           make_latest: "false"
           name: "101Movies Android TV ${{ github.ref_name }}"
           files: android-tv/build/101movies-tv.apk
-          body: |
-            Lightweight Android TV WebView wrapper for [101movies.cc](https://101movies.cc) (~34 KB, zero Google Play Services).
-
-            ### Highlights
-            - Pure OLED `#000000` UI, big-screen TV layout scaling, TV launcher banner (`320×180`)
-            - Remote D-pad navigation, Back button handling, media playback keys, Channel Up/Down page flipping
-            - Fullscreen HTML5 playback, auto-next support, persistent local history & saved list
-
-            ### Install
-            Download `101movies-tv.apk` below (or via [101movies.cc](https://101movies.cc/downloads/101movies-tv.apk)) and sideload onto Android TV / Google TV / Android TV boxes.
+          body_path: ${{ runner.temp }}/release-body.md

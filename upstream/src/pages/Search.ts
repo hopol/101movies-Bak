@@ -7,6 +7,7 @@ import {
 import { createMediaCard } from "../components/MediaCard";
 import { t } from "../i18n";
 import { icons } from "../icons";
+import { CONTACT_EMAIL } from "../siteConfig";
 import { MediaItem } from "../types";
 import {
   appendGridPlaceholders,
@@ -23,7 +24,6 @@ import {
 import type { ViewCleanup } from "./Home";
 import authorNoteRaw from "../../NOTE.txt?raw";
 
-const CONTACT_EMAIL = "email@101movies.cc";
 const AUTHOR_NOTE = authorNoteRaw.trim();
 
 interface PulseStats {

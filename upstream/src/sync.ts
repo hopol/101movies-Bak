@@ -916,7 +916,7 @@ async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
     if (getSyncGroupId() !== groupId || epoch !== syncEpoch) {
       return false;
     }
-    if (effectiveHistoryMode === "merge" && Array.isArray(data.history)) {
+    if (effectiveHistoryMode === "merge" && !progressDirty && Array.isArray(data.history)) {
       writeJsonArray(WATCH_HISTORY_KEY, data.history);
     }
     if (effectiveSavedMode === "merge" && Array.isArray(data.saved)) {

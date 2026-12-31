@@ -229,6 +229,7 @@ interface ProbeContext {
   isAnimation?: boolean;
   originCountries?: string[];
   originalLanguage?: string;
+  detailFetchSucceeded?: boolean;
 }
 
 function applyAvailabilityTitle(item: any, primaryZhTitle?: string): any {
@@ -314,6 +315,8 @@ async function prepareProbeContext(
   };
   addOriginCountries(item.origin_country);
 
+  let detailFetchSucceeded = false;
+
   // Only look up TMDB detail translations when allowed (skipped during Pass 1 D1 lookup)
   if (
     !skipTmdbDetail &&
@@ -330,6 +333,7 @@ async function prepareProbeContext(
       );
       if (metaRes.ok) {
         const metaData: any = await metaRes.json();
+        detailFetchSucceeded = true;
         addOriginCountries(metaData?.origin_country);
         addOriginCountries(metaData?.production_countries);
         if (
@@ -397,6 +401,8 @@ async function prepareProbeContext(
           if (!probeQuery) probeQuery = probeKeyword;
           for (const v of variants) addTitle(v);
         }
+      } else {
+        await metaRes.body?.cancel().catch(() => {});
       }
     } catch {}
   } else if (primaryZhTitle) {
@@ -445,6 +451,7 @@ async function prepareProbeContext(
     originCountries:
       originCountrySet.size > 0 ? Array.from(originCountrySet) : undefined,
     originalLanguage,
+    detailFetchSucceeded,
   };
 }
 
@@ -526,6 +533,7 @@ export async function checkMediaHasPlayableStreams(
         enabledSiteIds
       );
       let available = hits.has(ctx.idx);
+      let detailCompleted = !tmdbApiKey;
       if (!available && tmdbApiKey) {
         const enriched = await prepareProbeContext(
           0,
@@ -536,6 +544,7 @@ export async function checkMediaHasPlayableStreams(
           undefined,
           false
         );
+        detailCompleted = Boolean(enriched?.detailFetchSucceeded);
         if (
           enriched &&
           (enriched.primaryZhTitle ||
@@ -550,7 +559,9 @@ export async function checkMediaHasPlayableStreams(
           available = hits.has(ctx.idx);
         }
       }
-      storeAvailabilityCache(ctx.availKey, available, ctx.primaryZhTitle);
+      if (available || detailCompleted) {
+        storeAvailabilityCache(ctx.availKey, available, ctx.primaryZhTitle);
+      }
       return { available, primaryZhTitle: ctx.primaryZhTitle };
     } catch (err) {
       console.warn("[vodCatalog] checkMediaHasPlayableStreams failed, falling back to live probe:", err);
@@ -733,7 +744,6 @@ export async function filterItemsByServerAvailability(
               ) {
                 break;
               }
-              enrichedAttempted.add(orig.idx);
               const enriched = await prepareProbeContext(
                 orig.idx,
                 orig.item,
@@ -743,6 +753,9 @@ export async function filterItemsByServerAvailability(
                 tmdbDetailBudget,
                 false
               );
+              if (enriched?.detailFetchSucceeded) {
+                enrichedAttempted.add(orig.idx);
+              }
               if (
                 enriched &&
                 (enriched.primaryZhTitle ||

@@ -1,7 +1,12 @@
 import {
+  buildApiCacheHeaders,
+  NO_STORE_CACHE_HEADERS,
+} from "../../../_shared/cacheHeaders";
+import {
   fetchTmdb,
   fetchTrendingRegion,
   getTmdbKey,
+  isPartialTmdbList,
   isRegionalCategory,
   isValidGenreParam,
   resolveTmdbGenre,
@@ -14,7 +19,7 @@ export const onRequestGet: PagesFunction = async (context) => {
   if (!isValidGenreParam(genre)) {
     return Response.json(
       { error: "Invalid genre" },
-      { status: 400, headers: { "Cache-Control": "no-store" } }
+      { status: 400, headers: NO_STORE_CACHE_HEADERS }
     );
   }
   const genreLower = genre.toLowerCase();
@@ -26,7 +31,7 @@ export const onRequestGet: PagesFunction = async (context) => {
     if (!apiKey) {
       return Response.json(
         { results: [] },
-        { headers: { "Cache-Control": "public, max-age=0, s-maxage=60" } }
+        { headers: buildApiCacheHeaders({ browser: 0, edge: 60, swr: 0, sie: 0 }) }
       );
     }
     try {
@@ -39,19 +44,24 @@ export const onRequestGet: PagesFunction = async (context) => {
           total_results: results.length,
         },
         {
-          headers: {
-            "Cache-Control":
-              results.length > 0
-                ? "public, max-age=1800, s-maxage=5400, stale-while-revalidate=86400"
-                : "public, max-age=0, s-maxage=60",
-          },
+          headers:
+            results.length > 0
+              ? isPartialTmdbList(results)
+                ? buildApiCacheHeaders({ browser: 60, edge: 60, swr: 0, sie: 0 })
+                : buildApiCacheHeaders({
+                    browser: 1800,
+                    edge: 10800,
+                    swr: 86400,
+                    sie: 86400,
+                  })
+              : buildApiCacheHeaders({ browser: 0, edge: 60, swr: 0, sie: 0 }),
         }
       );
     } catch (err: any) {
       console.error(err);
       return Response.json(
         { error: "Failed to fetch regional dramas from TMDB" },
-        { status: 500, headers: { "Cache-Control": "no-store" } }
+        { status: 500, headers: NO_STORE_CACHE_HEADERS }
       );
     }
   }
@@ -74,17 +84,22 @@ export const onRequestGet: PagesFunction = async (context) => {
     }
     const hasResults = Array.isArray(data?.results) && data.results.length > 0;
     return Response.json(data, {
-      headers: {
-        "Cache-Control": hasResults
-          ? "public, max-age=1800, s-maxage=5400, stale-while-revalidate=86400"
-          : "public, max-age=0, s-maxage=60",
-      },
+      headers: hasResults
+        ? isPartialTmdbList(data)
+          ? buildApiCacheHeaders({ browser: 60, edge: 60, swr: 0, sie: 0 })
+          : buildApiCacheHeaders({
+              browser: 1800,
+              edge: 10800,
+              swr: 86400,
+              sie: 86400,
+            })
+        : buildApiCacheHeaders({ browser: 0, edge: 60, swr: 0, sie: 0 }),
     });
   } catch (err: any) {
     console.error(err);
     return Response.json(
       { error: "Failed to fetch from TMDB" },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      { status: 500, headers: NO_STORE_CACHE_HEADERS }
     );
   }
 };

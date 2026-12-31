@@ -134,12 +134,10 @@ export function createSurroundUpmixer(
 
   const getEffectiveChannels = (): SurroundChannelCount => {
     if (destroyed || targetChannels < 6) return 0;
-    if (
-      ctx &&
-      (ctx.destination?.maxChannelCount || 0) < 6 &&
-      sinkRefreshExhausted
-    ) {
-      return 0;
+    if (ctx && sinkRefreshExhausted) {
+      const liveMaxCh = ctx.destination?.maxChannelCount || 0;
+      if (liveMaxCh < 6) return 0;
+      return liveMaxCh >= 8 && targetChannels >= 8 ? 8 : 6;
     }
     return targetChannels;
   };
@@ -335,7 +333,10 @@ export function createSurroundUpmixer(
         : ctx.currentTime + getWarmupDurationSec(ctx);
   };
 
-  const tryRefreshStaleSink = async (audioCtx: AudioContext): Promise<boolean> => {
+  const tryRefreshStaleSink = async (
+    audioCtx: AudioContext,
+    requiredChannels: number
+  ): Promise<boolean> => {
     const sinkable = audioCtx as SinkIdCapableAudioContext;
     if (typeof sinkable.setSinkId !== "function") {
       sinkRefreshExhausted = true;
@@ -355,7 +356,7 @@ export function createSurroundUpmixer(
       isRefreshingSink = false;
     }
 
-    if ((audioCtx.destination?.maxChannelCount || 0) >= 6) {
+    if ((audioCtx.destination?.maxChannelCount || 0) >= requiredChannels) {
       sinkRefreshExhausted = false;
       return true;
     }
@@ -365,6 +366,7 @@ export function createSurroundUpmixer(
 
   const ensureGraph = (): Promise<boolean> => {
     if (destroyed || !isAvailable()) return Promise.resolve(false);
+    const effectiveCh = getEffectiveChannels();
     if (
       ctx &&
       sourceNode &&
@@ -373,8 +375,9 @@ export function createSurroundUpmixer(
       workletLoaded &&
       workletNode &&
       wetGain &&
-      builtWorkletChannels === targetChannels &&
-      (ctx.destination?.maxChannelCount || 0) >= 6
+      effectiveCh >= 6 &&
+      builtWorkletChannels === effectiveCh &&
+      (ctx.destination?.maxChannelCount || 0) >= effectiveCh
     ) {
       return Promise.resolve(true);
     }
@@ -446,10 +449,15 @@ export function createSurroundUpmixer(
           updateDryChannelRouting();
           attachWorkletBranch(outCh);
         } else {
-          if ((ctx.destination?.maxChannelCount || 0) < 6 && targetChannels >= 6) {
-            const recovered = await tryRefreshStaleSink(ctx);
+          const currentMaxCh = ctx.destination?.maxChannelCount || 0;
+          if (
+            targetChannels >= 6 &&
+            currentMaxCh < targetChannels &&
+            !sinkRefreshExhausted
+          ) {
+            const recovered = await tryRefreshStaleSink(ctx, targetChannels);
             if (destroyed) return false;
-            if (!recovered) {
+            if (!recovered && (ctx.destination?.maxChannelCount || 0) < 6) {
               configureDiscreteDestination(ctx, 0);
               teardownWorkletBranch();
               updateDryChannelRouting();
@@ -574,7 +582,7 @@ export function createSurroundUpmixer(
     const ctxNeedsRepair = Boolean(
       ctx &&
         nextCh >= 6 &&
-        ((ctx.destination?.maxChannelCount || 0) < 6 ||
+        ((ctx.destination?.maxChannelCount || 0) < nextCh ||
           !workletNode ||
           builtWorkletChannels !== nextCh)
     );
@@ -582,7 +590,7 @@ export function createSurroundUpmixer(
     targetChannels = nextCh;
     if (ctx) {
       const ctxMaxCh = ctx.destination?.maxChannelCount || 0;
-      if (targetChannels >= 6 && ctxMaxCh >= 6 && workletLoaded) {
+      if (targetChannels >= 6 && ctxMaxCh >= targetChannels && workletLoaded) {
         const outCh = configureDiscreteDestination(ctx, targetChannels);
         if (outCh >= 6) {
           attachWorkletBranch(outCh);

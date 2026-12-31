@@ -125,6 +125,7 @@ export interface MediaDetails extends MediaItem {
   tagline: string;
   number_of_seasons?: number;
   number_of_episodes?: number;
+  status?: string;
   cast?: string[];
   origin_country?: string[];
   production_countries?: { iso_3166_1: string; name: string }[];
