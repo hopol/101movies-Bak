@@ -1,4 +1,5 @@
 import { isZh } from "./i18n";
+import { STATIC_DATA_ORIGIN, isStaticDataEnabled } from "./siteConfig";
 import { toSimplifiedChinese } from "./zhSimp";
 import {
   DanmakuResponse,
@@ -69,9 +70,130 @@ const TRENDING_TTL_MS = 3 * 60 * 60 * 1000;
 const RANKINGS_TTL_MS = 6 * 60 * 60 * 1000;
 const PAST_RANKINGS_TTL_MS = 24 * 60 * 60 * 1000;
 const DETAILS_TTL_MS = 24 * 60 * 60 * 1000;
+const STATIC_CHART_TTL_MS = 30 * 60 * 1000;
+const STATIC_FETCH_TIMEOUT_MS = 8_000;
 const VOD_RESOLVE_TTL_MS = 3 * 60 * 60 * 1000;
 const ONGOING_VOD_RESOLVE_TTL_MS = 20 * 60 * 1000;
 const SEARCH_TTL_MS = 15 * 60 * 1000;
+const SIMILAR_SOURCE_TITLES_KEY = "similar_source_titles_v1";
+const SIMILAR_SOURCE_TITLES_MAX = 30;
+const STATIC_CHART_SLUGS = new Set<string>([
+  "hk",
+  "cn",
+  "jp",
+  "kr",
+  "action",
+  "scifi",
+  "comedy",
+  "drama",
+  "animation",
+  "thriller",
+  "crime",
+  "mystery",
+  "horror",
+  "romance",
+]);
+
+interface CompactCard {
+  id: number;
+  t?: string;
+  zt?: string;
+  p?: string | null;
+  y?: string;
+  r?: number;
+  mt?: "movie" | "tv";
+  cn?: number;
+}
+
+interface StaticChartPayload {
+  chart?: string;
+  mediaType?: "movie" | "tv";
+  updatedAt?: string;
+  items?: CompactCard[];
+}
+
+function adaptCompactCard(
+  raw: CompactCard,
+  fallbackType: "movie" | "tv"
+): MediaItem {
+  const mt: "movie" | "tv" =
+    raw.mt === "tv" || raw.mt === "movie" ? raw.mt : fallbackType;
+  const yearStr = raw.y ? String(raw.y) : undefined;
+  const base: MediaItem = {
+    id: Number(raw.id),
+    media_type: mt,
+    poster_path: raw.p || null,
+    backdrop_path: null,
+    overview: "",
+    vote_average: typeof raw.r === "number" ? raw.r : 0,
+    en_title: raw.t || undefined,
+    zh_title: raw.zt || undefined,
+    is_chinese_origin: raw.cn === 1 ? true : undefined,
+  };
+  if (mt === "tv") {
+    base.name = raw.t || raw.zt || "";
+    base.first_air_date = yearStr;
+  } else {
+    base.title = raw.t || raw.zt || "";
+    base.release_date = yearStr;
+  }
+  return base;
+}
+
+function getStaticChartSlug(genre?: string): string | null {
+  if (!isStaticDataEnabled() || !genre || genre === "all") return null;
+  const effective = getEffectiveCacheKey(genre).toLowerCase();
+  return STATIC_CHART_SLUGS.has(effective) ? effective : null;
+}
+
+function fetchStaticJsonWithTimeout<T>(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs = STATIC_FETCH_TIMEOUT_MS
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("Aborted", "AbortError"));
+  }
+  let resPromise: Promise<Response>;
+  const early =
+    typeof window !== "undefined" ? window.__EARLY_FETCH__ : undefined;
+  if (early && url in early) {
+    resPromise = early[url];
+    delete early[url];
+  } else {
+    resPromise = fetch(url, { credentials: "omit" });
+  }
+  resPromise.catch(() => {});
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (err: unknown, value?: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      if (err) reject(err);
+      else resolve(value as T);
+    };
+    const onAbort = () => {
+      finish(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      finish(new Error("Static data timeout"));
+    }, timeoutMs);
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+
+    resPromise
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.json() as Promise<T>;
+      })
+      .then((data) => finish(null, data))
+      .catch((err) => finish(err));
+  });
+}
 
 function normalizeOrigin(raw: string): string {
   const trimmed = (raw || "").trim().replace(/\/+$/, "");
@@ -870,6 +992,9 @@ export const vodResolveCache = new Map<string, VodResolveResponse>();
 export const manifestResolutionCache = new Map<string, string>();
 const danmuCache = new Map<string, DanmakuResponse>();
 const prewarmedManifests = new Set<string>();
+const recBucketCache = new Map<string, Record<string, CompactCard[]>>();
+const recBucketInflight = new Map<string, Promise<Record<string, CompactCard[]>>>();
+const similarCache = new Map<string, MediaItem[]>();
 
 interface InflightEntry<T> {
   promise: Promise<T>;
@@ -1067,6 +1192,21 @@ function buildDetailsPath(type: "movie" | "tv", id: string): string {
 
 export const api = {
   getCachedTrendingMovies(genre?: string): MediaItem[] | undefined {
+    const staticSlug = getStaticChartSlug(genre);
+    if (staticSlug) {
+      const memKey = `static:${staticSlug}`;
+      const ram = trendingMoviesCache.get(memKey);
+      if (ram) return ram;
+      const disk = readPersistentCache<MediaItem[]>(
+        "local",
+        `static_chart:${staticSlug}-movie`
+      );
+      if (disk && disk.length > 0) {
+        setBoundedCache(trendingMoviesCache, memKey, disk, 40);
+        return disk;
+      }
+      return undefined;
+    }
     const cacheKey = getEffectiveCacheKey(genre);
     const ram = trendingMoviesCache.get(cacheKey);
     if (ram) return ram;
@@ -1081,6 +1221,21 @@ export const api = {
     return undefined;
   },
   getCachedTrendingTV(genre?: string): MediaItem[] | undefined {
+    const staticSlug = getStaticChartSlug(genre);
+    if (staticSlug) {
+      const memKey = `static:${staticSlug}`;
+      const ram = trendingTVCache.get(memKey);
+      if (ram) return ram;
+      const disk = readPersistentCache<MediaItem[]>(
+        "local",
+        `static_chart:${staticSlug}-tv`
+      );
+      if (disk && disk.length > 0) {
+        setBoundedCache(trendingTVCache, memKey, disk, 40);
+        return disk;
+      }
+      return undefined;
+    }
     const cacheKey = getEffectiveCacheKey(genre);
     const ram = trendingTVCache.get(cacheKey);
     if (ram) return ram;
@@ -1147,6 +1302,7 @@ export const api = {
       [trendingTVCache, "tv"],
       [rankingsCache, null],
       [searchCache, null],
+      [similarCache, null],
     ];
     let found: MediaItem | undefined;
     for (let p = 0; p < pools.length && !found; p++) {
@@ -1208,9 +1364,37 @@ export const api = {
     genre?: string,
     signal?: AbortSignal
   ): Promise<MediaItem[]> {
+    const staticSlug = getStaticChartSlug(genre);
+    if (staticSlug) {
+      const cachedStatic = this.getCachedTrendingMovies(genre);
+      if (cachedStatic) return cachedStatic;
+      try {
+        const url = `${STATIC_DATA_ORIGIN}/charts/${staticSlug}-movie.json`;
+        const payload = await fetchStaticJsonWithTimeout<StaticChartPayload>(
+          url,
+          signal
+        );
+        const items = Array.isArray(payload?.items)
+          ? payload.items.map((raw) => adaptCompactCard(raw, "movie"))
+          : [];
+        if (items.length > 0) {
+          setBoundedCache(trendingMoviesCache, `static:${staticSlug}`, items, 40);
+          writePersistentCache(
+            "local",
+            `static_chart:${staticSlug}-movie`,
+            items,
+            STATIC_CHART_TTL_MS
+          );
+          return items;
+        }
+      } catch (err) {
+        if ((err as any)?.name === "AbortError") throw err;
+      }
+    }
+
     const cacheKey = getEffectiveCacheKey(genre);
     const apiPath = buildTrendingPath("movie", genre);
-    const cached = this.getCachedTrendingMovies(genre);
+    const cached = staticSlug ? undefined : this.getCachedTrendingMovies(genre);
     if (cached) return cached;
 
     const data = await fetchJsonWithLocalFallback<any>(
@@ -1233,9 +1417,37 @@ export const api = {
     genre?: string,
     signal?: AbortSignal
   ): Promise<MediaItem[]> {
+    const staticSlug = getStaticChartSlug(genre);
+    if (staticSlug) {
+      const cachedStatic = this.getCachedTrendingTV(genre);
+      if (cachedStatic) return cachedStatic;
+      try {
+        const url = `${STATIC_DATA_ORIGIN}/charts/${staticSlug}-tv.json`;
+        const payload = await fetchStaticJsonWithTimeout<StaticChartPayload>(
+          url,
+          signal
+        );
+        const items = Array.isArray(payload?.items)
+          ? payload.items.map((raw) => adaptCompactCard(raw, "tv"))
+          : [];
+        if (items.length > 0) {
+          setBoundedCache(trendingTVCache, `static:${staticSlug}`, items, 40);
+          writePersistentCache(
+            "local",
+            `static_chart:${staticSlug}-tv`,
+            items,
+            STATIC_CHART_TTL_MS
+          );
+          return items;
+        }
+      } catch (err) {
+        if ((err as any)?.name === "AbortError") throw err;
+      }
+    }
+
     const cacheKey = getEffectiveCacheKey(genre);
     const apiPath = buildTrendingPath("tv", genre);
-    const cached = this.getCachedTrendingTV(genre);
+    const cached = staticSlug ? undefined : this.getCachedTrendingTV(genre);
     if (cached) return cached;
 
     const data = await fetchJsonWithLocalFallback<any>(
@@ -1251,6 +1463,130 @@ export const api = {
       setBoundedCache(trendingTVCache, cacheKey, items, 40);
       writePersistentCache("local", apiPath, items, TRENDING_TTL_MS);
     }
+    return items;
+  },
+
+  getCachedSimilar(type: "movie" | "tv", id: string): MediaItem[] | undefined {
+    if (!isStaticDataEnabled() || !/^\d+$/.test(id)) return undefined;
+    return similarCache.get(`${type}:${id}`);
+  },
+
+  rememberSimilarSourceTitle(
+    type: "movie" | "tv",
+    id: string,
+    title: string
+  ): void {
+    const clean = (title || "").trim();
+    if (!clean || !/^\d+$/.test(id)) return;
+    const storage = getStorage("session");
+    if (!storage) return;
+    try {
+      const raw = storage.getItem(SIMILAR_SOURCE_TITLES_KEY);
+      const parsed: Record<string, string> = raw ? JSON.parse(raw) : {};
+      const key = `${type}:${id}`;
+      delete parsed[key];
+      parsed[key] = clean;
+      const keys = Object.keys(parsed);
+      while (keys.length > SIMILAR_SOURCE_TITLES_MAX) {
+        const oldest = keys.shift();
+        if (oldest) delete parsed[oldest];
+      }
+      storage.setItem(SIMILAR_SOURCE_TITLES_KEY, JSON.stringify(parsed));
+    } catch {}
+  },
+
+  getSimilarSourceTitle(type: "movie" | "tv", id: string): string | undefined {
+    const storage = getStorage("session");
+    if (!storage) return undefined;
+    try {
+      const raw = storage.getItem(SIMILAR_SOURCE_TITLES_KEY);
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw) as Record<string, string>;
+      const val = parsed?.[`${type}:${id}`];
+      return typeof val === "string" && val.trim() ? val.trim() : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+
+  async getSimilar(
+    type: "movie" | "tv",
+    id: string,
+    signal?: AbortSignal
+  ): Promise<MediaItem[]> {
+    if (!isStaticDataEnabled() || !/^\d+$/.test(id)) return [];
+    const key = `${type}:${id}`;
+    const cached = similarCache.get(key);
+    if (cached) return cached;
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    const prefix = type === "tv" ? "t" : "m";
+    const bucketIdx = Number(id) % 128;
+    const bucketKey = `${prefix}/${bucketIdx}`;
+    let bucketData = recBucketCache.get(bucketKey);
+
+    if (!bucketData) {
+      let sharedPromise = recBucketInflight.get(bucketKey);
+      if (!sharedPromise) {
+        const url = `${STATIC_DATA_ORIGIN}/rec/${bucketKey}.json`;
+        sharedPromise = fetchStaticJsonWithTimeout<
+          Record<string, CompactCard[]>
+        >(url, undefined, STATIC_FETCH_TIMEOUT_MS)
+          .then((data) => {
+            const safe =
+              data && typeof data === "object" && !Array.isArray(data)
+                ? data
+                : {};
+            setBoundedCache(recBucketCache, bucketKey, safe, 128);
+            return safe;
+          })
+          .finally(() => {
+            recBucketInflight.delete(bucketKey);
+          });
+        sharedPromise.catch(() => {});
+        recBucketInflight.set(bucketKey, sharedPromise);
+      }
+
+      if (signal) {
+        bucketData = await new Promise<Record<string, CompactCard[]>>(
+          (resolve, reject) => {
+            let settled = false;
+            const onAbort = () => {
+              if (settled) return;
+              settled = true;
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            signal.addEventListener("abort", onAbort, { once: true });
+            sharedPromise!.then(
+              (val) => {
+                if (settled) return;
+                settled = true;
+                signal.removeEventListener("abort", onAbort);
+                resolve(val);
+              },
+              (err) => {
+                if (settled) return;
+                settled = true;
+                signal.removeEventListener("abort", onAbort);
+                reject(err);
+              }
+            );
+          }
+        );
+      } else {
+        bucketData = await sharedPromise;
+      }
+    }
+
+    const rawList = bucketData?.[id];
+    const items = Array.isArray(rawList)
+      ? rawList
+          .filter((c) => c && c.id && String(c.id) !== id)
+          .map((c) => adaptCompactCard(c, type))
+      : [];
+    setBoundedCache(similarCache, key, items, 100);
     return items;
   },
 

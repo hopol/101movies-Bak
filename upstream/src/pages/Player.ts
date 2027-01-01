@@ -2,7 +2,7 @@ import {
   api,
   prewarmStreamManifests,
 } from "../api";
-import { SITE_ORIGIN } from "../siteConfig";
+import { SITE_ORIGIN, isStaticDataEnabled } from "../siteConfig";
 import {
   isDesktopDanmakuSupported,
   readDanmakuPreference,
@@ -506,6 +506,13 @@ export function mount(
   let retryingStream = false;
   let retrySeq = 0;
   let detailsUnavailable = false;
+  let detailsFetchSettled = Boolean(fullDetails);
+  const staticRecsEnabled = isStaticDataEnabled();
+  const cachedSimilar = staticRecsEnabled
+    ? api.getCachedSimilar(type, id)
+    : undefined;
+  let similarItems: MediaItem[] = cachedSimilar ? cachedSimilar.slice() : [];
+  let renderedRecKey = "";
   let triedServerIndices = new Set<number>();
   let failoverStartServerIndex = 0;
   let lastPersistedPlaybackKey = "";
@@ -3659,7 +3666,11 @@ export function mount(
     // NOTE: Keep /t/p/original on main .player-backdrop (TMDB has no tier between w1280 and original;
     // w1280 softens on 2K/4K/portrait displays). Only the 42px blurred fallback uses w342.
     const hasWideBackdrop = Boolean(details.backdrop_path);
-    const backdropPath = details.backdrop_path || details.poster_path;
+    const allowPosterFallback =
+      Boolean(fullDetails) || detailsFetchSettled || detailsUnavailable;
+    const backdropPath =
+      details.backdrop_path ||
+      (allowPosterFallback ? details.poster_path : null);
     const initialBackdropOrigin = getTmdbImageOrigin();
     const backdropUrl = backdropPath
       ? `${initialBackdropOrigin}/t/p/original${backdropPath}`
@@ -3688,15 +3699,17 @@ export function mount(
     const existingInfo = stageEl.querySelector(".player-info");
     if (renderedHeroKey.startsWith(`${heroAssetKey}|`) && existingInfo) {
       renderedHeroKey = nextHeroKey;
-      const existingTitle = existingInfo.querySelector(".player-title");
+      const infoMain =
+        existingInfo.querySelector(".player-info-main") || existingInfo;
+      const existingTitle = infoMain.querySelector(".player-title");
       if (existingTitle) {
         updateTitleElement(existingTitle, primaryTitle, secondaryTitle);
       }
-      const existingMeta = existingInfo.querySelector(".player-meta-row");
+      const existingMeta = infoMain.querySelector(".player-meta-row");
       if (existingMeta) {
         existingMeta.innerHTML = metaHtml;
       }
-      const existingOverview = existingInfo.querySelector(".player-overview");
+      const existingOverview = infoMain.querySelector(".player-overview");
       if (overviewText) {
         if (existingOverview) {
           existingOverview.textContent = overviewText;
@@ -3704,18 +3717,18 @@ export function mount(
           const overviewEl = document.createElement("p");
           overviewEl.className = "player-overview";
           overviewEl.textContent = overviewText;
-          const actionsEl = existingInfo.querySelector(".player-info-actions");
-          if (actionsEl) existingInfo.insertBefore(overviewEl, actionsEl);
-          else existingInfo.appendChild(overviewEl);
+          const actionsEl = infoMain.querySelector(".player-info-actions");
+          if (actionsEl) infoMain.insertBefore(overviewEl, actionsEl);
+          else infoMain.appendChild(overviewEl);
         }
       } else if (existingOverview) {
         existingOverview.remove();
       }
-      const existingImdb = existingInfo.querySelector<HTMLAnchorElement>(".imdb-btn");
+      const existingImdb = infoMain.querySelector<HTMLAnchorElement>(".imdb-btn");
       if (existingImdb) {
         existingImdb.href = imdbHref;
       }
-      const existingDouban = existingInfo.querySelector<HTMLAnchorElement>(".douban-btn");
+      const existingDouban = infoMain.querySelector<HTMLAnchorElement>(".douban-btn");
       if (existingDouban) {
         existingDouban.href = doubanHref;
         existingDouban.setAttribute("aria-label", t("player.doubanAria"));
@@ -3725,7 +3738,7 @@ export function mount(
         if (labelSpan) labelSpan.textContent = t("player.douban");
       }
       const existingWatchLater =
-        existingInfo.querySelector<HTMLButtonElement>(".watch-later-btn");
+        infoMain.querySelector<HTMLButtonElement>(".watch-later-btn");
       if (existingWatchLater && details) {
         const isSaved = isInWatchLater(type, details.id);
         const labelSpan = existingWatchLater.querySelector(
@@ -3735,10 +3748,11 @@ export function mount(
           labelSpan.textContent = isSaved ? t("player.saved") : t("player.save");
         }
       }
-      const existingImdbBtn = existingInfo.querySelector<HTMLAnchorElement>(".imdb-btn");
+      const existingImdbBtn = infoMain.querySelector<HTMLAnchorElement>(".imdb-btn");
       if (existingImdbBtn) {
         existingImdbBtn.setAttribute("aria-label", t("player.imdbAria"));
       }
+      syncSimilarUi(existingInfo);
       return;
     }
 
@@ -3822,6 +3836,12 @@ export function mount(
         markLoaded();
       }
       hero.appendChild(img);
+    } else if (!allowPosterFallback) {
+      const pulseBg = document.createElement("div");
+      pulseBg.className = "animate-pulse";
+      pulseBg.style.cssText =
+        "position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(255,255,255,0.04);";
+      hero.appendChild(pulseBg);
     }
 
     const fade = document.createElement("div");
@@ -3829,23 +3849,28 @@ export function mount(
     hero.appendChild(fade);
 
     const info = document.createElement("div");
-    info.className = "player-info";
+    info.className = staticRecsEnabled
+      ? "player-info player-info--rec-enabled"
+      : "player-info";
+
+    const infoMain = document.createElement("div");
+    infoMain.className = "player-info-main";
 
     const titleEl = document.createElement("h1");
     titleEl.className = "player-title";
     updateTitleElement(titleEl, primaryTitle, secondaryTitle);
-    info.appendChild(titleEl);
+    infoMain.appendChild(titleEl);
 
     const metaRow = document.createElement("div");
     metaRow.className = "player-meta-row tabular-nums";
     metaRow.innerHTML = metaHtml;
-    info.appendChild(metaRow);
+    infoMain.appendChild(metaRow);
 
     if (overviewText) {
       const overviewEl = document.createElement("p");
       overviewEl.className = "player-overview";
       overviewEl.textContent = overviewText;
-      info.appendChild(overviewEl);
+      infoMain.appendChild(overviewEl);
     }
 
     const actionsRow = document.createElement("div");
@@ -3886,6 +3911,20 @@ export function mount(
     });
     actionsRow.appendChild(watchLaterBtn);
 
+    if (staticRecsEnabled) {
+      const similarBtn = document.createElement("button");
+      similarBtn.type = "button";
+      similarBtn.className = "similar-btn";
+      similarBtn.tabIndex = 0;
+      similarBtn.hidden = similarItems.length === 0;
+      similarBtn.setAttribute("aria-label", t("player.similarAria"));
+      similarBtn.innerHTML = `<span class="player-action-btn-inner"><span>${escapeHtml(
+        t("player.similar")
+      )}</span></span>`;
+      similarBtn.addEventListener("click", openSimilarPage);
+      actionsRow.appendChild(similarBtn);
+    }
+
     const imdbLink = document.createElement("a");
     imdbLink.className = "imdb-btn";
     imdbLink.target = "_blank";
@@ -3911,9 +3950,168 @@ export function mount(
     )}</span>${icons.externalLink("", 14)}</span>`;
     actionsRow.appendChild(doubanLink);
 
-    info.appendChild(actionsRow);
+    infoMain.appendChild(actionsRow);
+    info.appendChild(infoMain);
+
+    if (staticRecsEnabled) {
+      const recStrip = document.createElement("div");
+      recStrip.className = "player-rec-strip";
+      recStrip.hidden = true;
+
+      const recHeaderBtn = document.createElement("button");
+      recHeaderBtn.type = "button";
+      recHeaderBtn.className = "player-rec-header";
+      recHeaderBtn.tabIndex = 0;
+      recHeaderBtn.setAttribute("aria-label", t("player.moreLikeThis"));
+      recHeaderBtn.innerHTML = `<span class="player-rec-header-inner"><span>${escapeHtml(
+        t("player.moreLikeThis")
+      )}</span>${icons.chevronRight("player-rec-header-icon")}</span>`;
+      recHeaderBtn.addEventListener("click", openSimilarPage);
+
+      const recRow = document.createElement("div");
+      recRow.className = "player-rec-row";
+
+      recStrip.append(recHeaderBtn, recRow);
+      info.appendChild(recStrip);
+      renderedRecKey = "";
+      syncSimilarUi(info);
+    }
 
     stageEl.replaceChildren(hero, info);
+  }
+
+  function getCurrentSourceTitle(): string {
+    if (!details) return "";
+    const zhMode = isZh();
+    const rawTitle = details.title || details.name || "";
+    const englishTitle = details.en_title || rawTitle;
+    const fallbackVodZhTitle = cleanDisplayZhTitle(sources[0]?.vodName);
+    const chineseTitle = details.zh_title || fallbackVodZhTitle;
+    const isChineseDefault = Boolean(
+      (zhMode || details.is_chinese_origin) && chineseTitle
+    );
+    return isChineseDefault
+      ? chineseTitle || englishTitle || rawTitle
+      : englishTitle || rawTitle || chineseTitle || "";
+  }
+
+  function openSimilarPage(): void {
+    const srcTitle = getCurrentSourceTitle();
+    if (srcTitle) {
+      api.rememberSimilarSourceTitle(type, id, srcTitle);
+    }
+    navigate(`/similar/${type}/${id}`);
+  }
+
+  function syncSimilarUi(infoEl?: Element | null): void {
+    if (!staticRecsEnabled) return;
+    const targetInfo = infoEl || stageEl.querySelector(".player-info");
+    if (!targetInfo) return;
+
+    const similarBtn = targetInfo.querySelector<HTMLButtonElement>(".similar-btn");
+    if (similarBtn) {
+      similarBtn.hidden = similarItems.length === 0;
+      similarBtn.setAttribute("aria-label", t("player.similarAria"));
+      const labelSpan = similarBtn.querySelector(
+        ".player-action-btn-inner > span"
+      );
+      if (labelSpan) labelSpan.textContent = t("player.similar");
+    }
+
+    const recStrip = targetInfo.querySelector<HTMLElement>(".player-rec-strip");
+    if (!recStrip) return;
+    if (similarItems.length === 0) {
+      recStrip.hidden = true;
+      recStrip.classList.remove("is-visible");
+      return;
+    }
+
+    const recHeader = recStrip.querySelector<HTMLButtonElement>(".player-rec-header");
+    if (recHeader) {
+      recHeader.setAttribute("aria-label", t("player.moreLikeThis"));
+      const span = recHeader.querySelector(".player-rec-header-inner > span");
+      if (span) span.textContent = t("player.moreLikeThis");
+    }
+
+    const topFour = similarItems.slice(0, 4);
+    const nextRecKey = `${getLang()}|${topFour.map((r) => r.id).join(",")}`;
+    const recRow = recStrip.querySelector<HTMLElement>(".player-rec-row");
+    if (recRow && renderedRecKey !== nextRecKey) {
+      renderedRecKey = nextRecKey;
+      const frag = document.createDocumentFragment();
+      const tmdbOrigin = getTmdbImageOrigin();
+      const zhMode = isZh();
+
+      topFour.forEach((rec) => {
+        const recType = rec.media_type === "tv" ? "tv" : "movie";
+        const recTitle = zhMode
+          ? rec.zh_title || rec.title || rec.name || t("common.untitled")
+          : rec.is_chinese_origin && rec.zh_title
+          ? rec.zh_title
+          : rec.title || rec.name || t("common.untitled");
+
+        const card = document.createElement("a");
+        card.className = "player-rec-card";
+        card.href = `/player/${recType}/${rec.id}`;
+        card.tabIndex = 0;
+        card.setAttribute("aria-label", recTitle);
+        card.title = recTitle;
+
+        const poster = document.createElement("div");
+        poster.className = "player-rec-poster";
+
+        const renderRecFallback = () => {
+          const fb = document.createElement("div");
+          fb.className = "player-rec-card-fallback";
+          fb.innerHTML =
+            recType === "tv"
+              ? icons.tv("player-rec-fallback-icon")
+              : icons.film("player-rec-fallback-icon");
+          poster.appendChild(fb);
+        };
+
+        if (rec.poster_path) {
+          const img = document.createElement("img");
+          img.className = "player-rec-card-img";
+          img.src = `${tmdbOrigin}/t/p/w342${rec.poster_path}`;
+          img.alt = recTitle;
+          img.decoding = "async";
+          img.referrerPolicy = "no-referrer";
+          img.addEventListener(
+            "error",
+            () => {
+              img.remove();
+              renderRecFallback();
+            },
+            { once: true, signal }
+          );
+          poster.appendChild(img);
+        } else {
+          renderRecFallback();
+        }
+
+        card.appendChild(poster);
+
+        const label = document.createElement("span");
+        label.className = "player-rec-card-title";
+        label.textContent = recTitle;
+        card.appendChild(label);
+
+        frag.appendChild(card);
+      });
+      recRow.replaceChildren(frag);
+    }
+
+    if (recStrip.hidden) {
+      recStrip.hidden = false;
+      window.requestAnimationFrame(() => {
+        if (!signal.aborted && !recStrip.hidden) {
+          recStrip.classList.add("is-visible");
+        }
+      });
+    } else {
+      recStrip.classList.add("is-visible");
+    }
   }
 
   function updateTitleElement(
@@ -5106,12 +5304,13 @@ export function mount(
       .getDetails(type, id, signal)
       .then((data) => {
         if (signal.aborted) return;
+        detailsFetchSettled = true;
         if (!data || !data.id || (data as any).success === false) {
           if (!details) {
             detailsUnavailable = true;
-            syncStage();
-            renderBottomBar();
           }
+          syncStage();
+          renderBottomBar();
           return;
         }
         detailsUnavailable = false;
@@ -5125,11 +5324,12 @@ export function mount(
       })
       .catch(() => {
         if (signal.aborted) return;
+        detailsFetchSettled = true;
         if (!details) {
           detailsUnavailable = true;
-          syncStage();
-          renderBottomBar();
         }
+        syncStage();
+        renderBottomBar();
         if (danmakuDeferTimer !== null) {
           window.clearTimeout(danmakuDeferTimer);
           danmakuDeferTimer = null;
@@ -5179,6 +5379,18 @@ export function mount(
   } else {
     alignServerPageToPreferred();
     renderServerBar();
+  }
+  if (staticRecsEnabled && cachedSimilar === undefined) {
+    api
+      .getSimilar(type, id, signal)
+      .then((list) => {
+        if (signal.aborted) return;
+        similarItems = list;
+        if (!isPlaying || playbackError) {
+          syncSimilarUi();
+        }
+      })
+      .catch(() => {});
   }
   restoreManualPickFromProgress();
 

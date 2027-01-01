@@ -48,6 +48,22 @@ const DISABLE_DOMAIN_MOVE_CARD =
       process.env.VITE_DISABLE_DOMAIN_MOVE_CARD ||
       ""
   ).trim() === "1";
+const STATIC_DATA_ORIGIN = (() => {
+  const raw = (
+    process.env.STATIC_DATA_ORIGIN ||
+    process.env.VITE_STATIC_DATA_ORIGIN ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  if (
+    /^https:\/\/[^/\s]+$/i.test(raw) ||
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw)
+  ) {
+    return raw;
+  }
+  return "";
+})();
 
 function vodApiVersionHtmlPlugin(): Plugin {
   return {
@@ -57,6 +73,7 @@ function vodApiVersionHtmlPlugin(): Plugin {
         .replace(/__VOD_API_VERSION__/g, VOD_API_VERSION)
         .replace(/__TMDB_DETAILS_VERSION__/g, TMDB_DETAILS_VERSION)
         .replace(/"__API_TOKEN__"/g, JSON.stringify(API_TOKEN))
+        .replace(/"__STATIC_DATA_ORIGIN__"/g, JSON.stringify(STATIC_DATA_ORIGIN))
         .replace(/__SITE_DOMAIN__/g, SITE_DOMAIN)
         .replace(/__SITE_ORIGIN__/g, SITE_ORIGIN);
     },
@@ -124,6 +141,7 @@ export default defineConfig(() => {
       __GUIDE_HOST__: JSON.stringify(GUIDE_HOST),
       __CONTACT_EMAIL__: JSON.stringify(CONTACT_EMAIL),
       __DISABLE_DOMAIN_MOVE_CARD__: JSON.stringify(DISABLE_DOMAIN_MOVE_CARD),
+      __STATIC_DATA_ORIGIN__: JSON.stringify(STATIC_DATA_ORIGIN),
     },
     plugins: [vodApiVersionHtmlPlugin(), tizenEs5DownlevelPlugin(), tizenClassicBundlePlugin()],
     resolve: {

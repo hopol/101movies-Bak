@@ -9,26 +9,80 @@ for (let i = 0; i < TRAD_CHARS.length; i++) {
   TRAD_TO_SIMP_TABLE[TRAD_CHARS.charCodeAt(i)] = SIMP_CHARS.charCodeAt(i);
 }
 
+// Phrase exceptions where characters like 乾 (qián) or 徵 (zhǐ) stay unchanged in Simplified Chinese
+const PRESERVED_PHRASE_RULES: Array<[RegExp, string]> = [
+  [/乾隆/g, "乾隆"],
+  [/乾坤/g, "乾坤"],
+  [/乾元/g, "乾元"],
+  [/乾清/g, "乾清"],
+  [/乾陵/g, "乾陵"],
+  [/乾卦/g, "乾卦"],
+  [/乾德/g, "乾德"],
+  [/乾道/g, "乾道"],
+  [/乾[纲綱]/g, "乾纲"],
+  [/乾嘉/g, "乾嘉"],
+  [/乾安/g, "乾安"],
+  [/乾[县縣]/g, "乾县"],
+  [/乾州/g, "乾州"],
+  [/乾象/g, "乾象"],
+  [/大乾/g, "大乾"],
+  [/朝乾夕惕/g, "朝乾夕惕"],
+  [/[宫宮]商角徵羽/g, "宫商角徵羽"],
+];
+
 /**
- * Converts Traditional Chinese and HK/TW character variants into Simplified Chinese.
+ * Converts Traditional Chinese and HK/TW character variants into Simplified Chinese,
+ * preserving context-sensitive phrases (e.g. 乾隆, 乾坤) so already-Simplified titles aren't damaged.
  */
 export function toSimplifiedChinese(input: string): string {
   if (!input) return "";
+  let text = String(input);
+  let tokens: string[] | null = null;
+  if (text.indexOf("乾") !== -1 || text.indexOf("徵") !== -1) {
+    for (let r = 0; r < PRESERVED_PHRASE_RULES.length; r++) {
+      const rule = PRESERVED_PHRASE_RULES[r];
+      const re = rule[0];
+      const replacement = rule[1];
+      if (re.test(text)) {
+        re.lastIndex = 0;
+        if (!tokens) tokens = [];
+        text = text.replace(re, () => {
+          const idx = tokens!.length;
+          tokens!.push(replacement);
+          return `\uE000${idx}\uE001`;
+        });
+      }
+      re.lastIndex = 0;
+    }
+  }
+
   let out = "";
   let lastSlice = 0;
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i);
-    if (code >= 0x3400) {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x3000) {
       const mapped = TRAD_TO_SIMP_TABLE[code];
       if (mapped !== 0) {
         if (i > lastSlice) {
-          out += input.slice(lastSlice, i);
+          out += text.slice(lastSlice, i);
         }
         out += String.fromCharCode(mapped);
         lastSlice = i + 1;
       }
     }
   }
-  if (lastSlice === 0) return input;
-  return lastSlice < input.length ? out + input.slice(lastSlice) : out;
+  let result =
+    lastSlice === 0
+      ? text
+      : lastSlice < text.length
+      ? out + text.slice(lastSlice)
+      : out;
+
+  if (tokens) {
+    result = result.replace(
+      /\uE000(\d+)\uE001/g,
+      (_, idx) => tokens![Number(idx)]
+    );
+  }
+  return result;
 }

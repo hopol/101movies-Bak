@@ -1,6 +1,8 @@
 import { api } from "../api";
 import { isZh, t } from "../i18n";
 import { icons } from "../icons";
+import { navigate } from "../router";
+import { isStaticDataEnabled } from "../siteConfig";
 import type { MediaItem } from "../types";
 import {
   cn,
@@ -189,6 +191,30 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
     posterBox.appendChild(ratingBadge);
   }
 
+  if (isStaticDataEnabled()) {
+    const similarBtn = document.createElement("button");
+    similarBtn.type = "button";
+    similarBtn.tabIndex = -1;
+    similarBtn.className = "media-card-similar";
+    similarBtn.setAttribute("aria-label", t("card.similarAria", { title }));
+    similarBtn.title = t("card.similar");
+    similarBtn.innerHTML = `<span class="media-card-similar-inner">${escapeHtml(
+      t("card.similar")
+    )}</span>`;
+    similarBtn.addEventListener(
+      "click",
+      (e: MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelPrefetch();
+        api.rememberSimilarSourceTitle(type, String(item.id), title);
+        navigate(`/similar/${type}/${item.id}`);
+      },
+      { signal }
+    );
+    posterBox.appendChild(similarBtn);
+  }
+
   const meta = document.createElement("div");
   meta.className = "media-card-meta";
   meta.innerHTML = `
@@ -224,7 +250,12 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
     "pointerdown",
     (e: PointerEvent) => {
       if (e.pointerType === "touch" || e.button !== 0) return;
-      if ((e.target as HTMLElement | null)?.closest?.(".media-card-remove")) {
+      if (
+        (e.target as HTMLElement | null)?.closest?.(
+          ".media-card-remove, .media-card-similar"
+        )
+      ) {
+        cancelPrefetch();
         return;
       }
       cancelPrefetch();

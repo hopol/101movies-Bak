@@ -175,9 +175,33 @@
         if (p === "/" || p === "") {
           var t = (ls("trending_media_type") || ss("trending_media_type")) === "tv" ? "tv" : "movie";
           var cat = normCat(ls("home_category") || ss("home_category") || ss(t === "tv" ? "home_tv_category" : "home_movie_category")) || "all";
-          var r = resolveGenre(t, cat);
-          var q = r && r !== "all" ? "?genre=" + encodeURIComponent(r) + "&v=8" : "?v=8";
-          kick("/api/tmdb/trending/" + t + q);
+          var sdo = "__STATIC_DATA_ORIGIN__";
+          var staticSlugs = {
+            hk: 1,
+            jp: 1,
+            kr: 1,
+            action: 1,
+            scifi: 1,
+            comedy: 1,
+            drama: 1,
+            animation: 1,
+            thriller: 1,
+            crime: 1,
+            mystery: 1,
+            horror: 1,
+            romance: 1
+          };
+          if (sdo && cat && cat !== "all" && staticSlugs[cat]) {
+            var slug = cat === "hk" && isZhLang ? "cn" : cat;
+            var scUrl = sdo + "/charts/" + slug + "-" + t + ".json";
+            try {
+              window.__EARLY_FETCH__[scUrl] = fetch(scUrl, { credentials: "omit" });
+            } catch (e) {}
+          } else {
+            var r = resolveGenre(t, cat);
+            var q = r && r !== "all" ? "?genre=" + encodeURIComponent(r) + "&v=8" : "?v=8";
+            kick("/api/tmdb/trending/" + t + q);
+          }
         } else if (p === "/rankings") {
           var rt = ss("rankings_media_type") === "tv" ? "tv" : "movie";
           var ryRaw = parseInt(ss("rankings_year") || "", 10);
@@ -197,9 +221,9 @@
     </script>
     
     <!-- Primary SEO Meta Tags -->
-    <title>101Movies | Simple Web Player for Phones, Desktops, and Smart TVs</title>
-    <meta name="title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
-    <meta name="description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms." />
+    <title>101Movies | Web Player</title>
+    <meta name="title" content="101Movies | Web Player" />
+    <meta name="description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, sync, and Watch Party." />
     <meta name="author" content="101Movies" />
     <meta name="robots" content="index, nofollow" />
     <script>
@@ -241,14 +265,23 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "101Movies",
-        "url": "__SITE_ORIGIN__/",
-        "description": "A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms.",
-        "applicationCategory": "MultimediaApplication",
-        "operatingSystem": "Web, Desktop, Mobile, Smart TV",
-        "sameAs": [
-          "https://github.com/dexterchock/101movies"
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "101Movies",
+            "url": "__SITE_ORIGIN__/"
+          },
+          {
+            "@type": "WebApplication",
+            "name": "101Movies",
+            "url": "__SITE_ORIGIN__/",
+            "description": "Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, sync, and Watch Party.",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Web, Desktop, Mobile, Smart TV",
+            "sameAs": [
+              "https://github.com/dexterchock/101movies"
+            ]
+          }
         ]
       }
     </script>
@@ -263,8 +296,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="__SITE_ORIGIN__/" />
     <meta property="og:site_name" content="101Movies" />
-    <meta property="og:title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
-    <meta property="og:description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms." />
+    <meta property="og:title" content="101Movies | Web Player" />
+    <meta property="og:description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, sync, and Watch Party." />
     <meta property="og:image" content="__SITE_ORIGIN__/og-image.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -274,8 +307,8 @@
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="__SITE_ORIGIN__/" />
-    <meta name="twitter:title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
-    <meta name="twitter:description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms." />
+    <meta name="twitter:title" content="101Movies | Web Player" />
+    <meta name="twitter:description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, sync, and Watch Party." />
     <meta name="twitter:image" content="__SITE_ORIGIN__/og-image.png?v=5" />
   </head>
   <body>
@@ -283,9 +316,9 @@
     <div id="root">
       <main class="boot-shell">
         <h1>101Movies</h1>
-        <p class="boot-lead">A simple, ad free web player for phones, desktops, and Smart TVs.</p>
-        <p class="boot-sub">Works right in the browser with no sign up. Supports TV remotes, EN / 中文 switching, 4 digit device sync, and Watch Party rooms.</p>
-        <p class="boot-meta">Open source on <a href="https://github.com/dexterchock/101movies" rel="noopener noreferrer">GitHub</a>.</p>
+        <p class="boot-lead">Runs in your browser on phone, desktop, or Smart TV with no sign up.</p>
+        <p class="boot-sub">Includes EN / 中文, TV remote, sync, and Watch Party.</p>
+        <p class="boot-meta" data-nosnippet>Open source on <a href="https://github.com/dexterchock/101movies" rel="noopener noreferrer">GitHub</a>.</p>
       </main>
     </div>
     <script type="module" src="/src/main.ts"></script>

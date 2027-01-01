@@ -4,7 +4,9 @@ import { mount as mountHome, type ViewCleanup } from "./pages/Home";
 import { mount as mountPlayer } from "./pages/Player";
 import { mount as mountRankings } from "./pages/Rankings";
 import { mount as mountSearch } from "./pages/Search";
+import { mount as mountSimilar } from "./pages/Similar";
 import { mount as mountWatchLater } from "./pages/WatchLater";
+import { isStaticDataEnabled } from "./siteConfig";
 
 export interface NavigateOptions {
   replace?: boolean;
@@ -81,6 +83,24 @@ function matchAndMount(pathname: string): boolean {
     return true;
   }
 
+  if (isStaticDataEnabled()) {
+    const similarMatch = pathname.match(/^\/similar\/(movie|tv)\/([^/]+)$/);
+    if (similarMatch) {
+      const type = similarMatch[1] as "movie" | "tv";
+      let id = "";
+      try {
+        id = decodeURIComponent(similarMatch[2]).trim();
+      } catch {
+        return false;
+      }
+      if (!/^\d+$/.test(id)) {
+        return false;
+      }
+      activeView = mountSimilar(stageContainer, { type, id });
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -102,8 +122,9 @@ function renderCurrentRoute(isInitialMount = false) {
 
   const pathname = window.location.pathname || "/";
   const isPlayerRoute = pathname.startsWith("/player/");
+  const isSimilarRoute = pathname.startsWith("/similar/");
 
-  if (!isPlayerRoute) {
+  if (!isPlayerRoute && !isSimilarRoute) {
     try {
       sessionStorage.setItem(
         "last_browse_path",

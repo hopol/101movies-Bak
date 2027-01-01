@@ -4,6 +4,7 @@ declare const __GUIDE_URL__: string | undefined;
 declare const __GUIDE_HOST__: string | undefined;
 declare const __CONTACT_EMAIL__: string | undefined;
 declare const __DISABLE_DOMAIN_MOVE_CARD__: boolean | undefined;
+declare const __STATIC_DATA_ORIGIN__: string | undefined;
 
 export const SITE_DOMAIN: string =
   (typeof __SITE_DOMAIN__ === "string" && __SITE_DOMAIN__.trim()) ||
@@ -29,3 +30,12 @@ export const DISABLE_DOMAIN_MOVE_CARD: boolean =
   typeof __DISABLE_DOMAIN_MOVE_CARD__ === "boolean"
     ? __DISABLE_DOMAIN_MOVE_CARD__
     : false;
+
+export const STATIC_DATA_ORIGIN: string =
+  typeof __STATIC_DATA_ORIGIN__ === "string"
+    ? __STATIC_DATA_ORIGIN__.trim().replace(/\/+$/, "")
+    : "";
+
+export function isStaticDataEnabled(): boolean {
+  return STATIC_DATA_ORIGIN.length > 0;
+}

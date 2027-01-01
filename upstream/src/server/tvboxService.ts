@@ -10,7 +10,7 @@ import type {
 import { toSimplifiedChinese } from "../zhSimp.js";
 
 const JAPANESE_OR_KOREAN_SCRIPT_RE =
-  /[\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\uff65-\uff9f\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/;
+  /[\u3041-\u3096\u30a1-\u30fa\u30fc\u31f0-\u31ff\uff66-\uff9f\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/;
 const ZH_ALT_TITLE_REGIONS = ["CN", "SG", "TW", "HK", "MO"] as const;
 const ZH_ALT_TITLE_REGION_SET = new Set<string>(ZH_ALT_TITLE_REGIONS);
 
@@ -919,6 +919,30 @@ export function prepareTargetTitles(
       numbersKey: nums.join(","),
       hasNumbers: nums.length > 0,
     });
+
+    // Compatibility fallback for D1 vod_catalog / vod_aliases rows indexed before 乾/徵 phrase exceptions
+    if (
+      target.indexOf("乾") !== -1 ||
+      target.indexOf("徵") !== -1 ||
+      normFullTarget.indexOf("乾") !== -1 ||
+      normFullTarget.indexOf("徵") !== -1
+    ) {
+      const legacyTarget = target.replace(/乾/g, "干").replace(/徵/g, "征");
+      const legacyNormFull = normFullTarget
+        .replace(/乾/g, "干")
+        .replace(/徵/g, "征");
+      const legacyDedupKey = `${legacyTarget}|${legacyNormFull}`;
+      if (!seen.has(legacyDedupKey)) {
+        seen.add(legacyDedupKey);
+        prepared.push({
+          target: legacyTarget,
+          normFullTarget: legacyNormFull,
+          rawClean: targetBaseTitle.trim() || cleanTarget.trim(),
+          numbersKey: nums.join(","),
+          hasNumbers: nums.length > 0,
+        });
+      }
+    }
   };
 
   for (const rawTarget of targetTitles) {
@@ -3488,17 +3512,19 @@ export function isMediaUnreleased(
 
   if (type === "tv") {
     // TMDB TV "Canceled" = already-aired series not renewed; "In Production" can also have aired episodes.
+    // Do not block aired shows just because vote_count === 0 (common on fresh regional HK/CN/JP dramas).
     if (TV_UNRELEASED_STATUSES.has(status)) return true;
     if (!dateStr || dateStr > todayIso) return true;
     if (typeof data.number_of_episodes === "number" && data.number_of_episodes <= 0) {
       return true;
     }
-    return voteCount === 0;
+    return false;
   }
 
   if (MOVIE_UNRELEASED_STATUSES.has(status)) return true;
   if (dateStr && dateStr > todayIso) return true;
-  return voteCount === 0;
+  if (!dateStr) return voteCount === 0;
+  return false;
 }
 
 export async function getTmdbCandidateMetadata(
@@ -3517,7 +3543,7 @@ export async function getTmdbCandidateMetadata(
     typeof caches !== "undefined" ? (caches as any).default : null;
   const edgeCacheReq =
     tmdbId && edgeCache
-      ? new Request(`https://tmdb-meta.101movies.internal/v9/${type}/${tmdbId}`, {
+      ? new Request(`https://tmdb-meta.101movies.internal/v10/${type}/${tmdbId}`, {
           method: "GET",
         })
       : null;
@@ -3601,7 +3627,7 @@ export async function getTmdbCandidateMetadata(
         isUnreleased = true;
       }
     }
-    if (Number(hintItem.vote_count || 0) === 0) {
+    if (!hintDate && Number(hintItem.vote_count || 0) === 0) {
       isUnreleased = true;
     }
     if (
